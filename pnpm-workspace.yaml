@@ -2,3 +2,5 @@ packages:
   - "apps/*"
   - "packages/*"
   - "!apps/website"
+allowBuilds:
+  esbuild: false

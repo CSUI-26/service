@@ -64,7 +64,34 @@ sudo docker compose up -d --remove-orphans
 ./scripts/verify.sh
 ```
 
-*(For local development with exposed Postgres/S3 ports and local builds, add `-f compose.dev.yml`: `docker compose -f docker-compose.yml -f compose.dev.yml up -d --build`.)*
+---
+
+## Local Development
+
+Prerequisites: Node.js 22+, `pnpm`, and Docker.
+
+1. Copy the development environment template and start PostgreSQL (`127.0.0.1:5433`):
+   ```bash
+   # PowerShell (Windows)
+   Copy-Item .env.dev.example .env
+
+   # Bash (macOS / Linux)
+   # cp .env.dev.example .env
+
+   docker compose -f compose.dev.yml up -d
+   ```
+2. Install dependencies, run migrations, and seed sample data:
+   ```bash
+   pnpm install
+   pnpm db:migrate
+   pnpm seed
+   ```
+3. Start the workspace dev servers (`@zenith/shared` & `@zenith/sso-ui` build automatically first):
+   ```bash
+   pnpm dev
+   ```
+   - **Frontend:** `http://localhost:5173` (proxies `/api/*` and `/health` to backend)
+   - **Backend:** `http://localhost:3001`
 
 ---
 
