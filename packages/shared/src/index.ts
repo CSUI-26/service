@@ -429,15 +429,17 @@ export const FeedbackThreadUpdateSchema = z
 
 // Admin Hub summary stats schema
 export const AdminStatsSchema = z.object({
-  programs: z.number().int().min(0),
-  courses: z.number().int().min(0),
-  members: z.number().int().min(0),
-  achievements: z.number().int().min(0),
-  galleryItems: z.number().int().min(0),
-  activities: z.number().int().min(0),
-  openContentRequests: z.number().int().min(0),
-  openFeedbackThreads: z.number().int().min(0),
+  programs: z.number().int().min(0).optional(),
+  courses: z.number().int().min(0).optional(),
+  members: z.number().int().min(0).optional(),
+  achievements: z.number().int().min(0).optional(),
+  galleryItems: z.number().int().min(0).optional(),
+  activities: z.number().int().min(0).optional(),
+  openContentRequests: z.number().int().min(0).optional(),
+  openFeedbackThreads: z.number().int().min(0).optional(),
 });
+
+export * from './rbac.js';
 
 // Types
 export type ImageConfig = z.infer<typeof ImageConfigSchema>;
