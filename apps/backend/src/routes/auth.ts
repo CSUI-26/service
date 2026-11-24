@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { getLoginUrl, getLogoutUrl, validateTicket, type CasUser } from '@zenith/sso-ui';
-import { signToken, blockUnauthorized, requireWhitelisted, adminOnly, invalidateMemberAuthCache } from '../middleware/auth.js';
+import { computeEffectivePermissions } from '@zenith/shared';
+import { signToken, blockUnauthorized, requireWhitelisted, invalidateMemberAuthCache } from '../middleware/auth.js';
 import {
   ADMIN_NPM_LIST,
   resolveRequestFrontendUrl,
@@ -66,38 +67,38 @@ export async function authRoutes(fastify: FastifyInstance) {
     try {
       const user = await resolveCasTicket(ticket, resolveRequestServiceUrl(req));
       const npm = user.npm;
-      
-      // Determine superadmin status first
-      const isSuperAdmin = ADMIN_NPM_LIST.includes(npm || '');
 
-      // Check if user's NPM exists in members table
-      const memberFromDB = npm ? await repo.getMemberByNpm(npm) : null;
-      const isWhitelisted = !!memberFromDB;
+      const snapshot = npm ? await repo.getMemberAccessSnapshot(npm) : null;
+      const isWhitelisted = Boolean(snapshot?.exists);
+      const isSuperAdmin = Boolean(isWhitelisted && npm && ADMIN_NPM_LIST.includes(npm));
+      const roles = isWhitelisted && snapshot ? snapshot.roles : [];
+      const permissions =
+        isWhitelisted && snapshot
+          ? computeEffectivePermissions(
+              isSuperAdmin,
+              snapshot.rolePermissions,
+              snapshot.directPermissions,
+            )
+          : [];
 
-      // If superadmin, ensure DB role is 'admin' (sync)
-      if (isSuperAdmin && isWhitelisted && memberFromDB?.role !== 'admin') {
-        await repo.updateMemberRole(npm!, 'admin');
-        invalidateMemberAuthCache(npm!);
-      }
-
-      // For whitelisted users, get role from DB; superadmin always admin
-      const role = isSuperAdmin ? 'admin' : (isWhitelisted ? (memberFromDB?.role || 'user') : 'user');
-      const isAdmin = isSuperAdmin || role === 'admin';
-
-      const sessionUser = {
+      const identityPayload = {
         username: user.username,
         nama: user.nama,
-        npm: npm,
+        npm,
         nip: user.nip,
-        role: role,
         kd_org: user.kd_org,
         email: user.email,
-        isAdmin,
-        isWhitelisted,
-        isSuperAdmin,
         org: user.org,
       };
-      const token = signToken(sessionUser);
+
+      const sessionUser = {
+        ...identityPayload,
+        isWhitelisted,
+        isSuperAdmin,
+        roles,
+        permissions,
+      };
+      const token = signToken(identityPayload);
       reply.setCookie('token', token, getCookieOptions(7 * 24 * 3600));
       
       // Return JSON instead of redirect to avoid race condition with cookie
@@ -137,26 +138,6 @@ export async function authRoutes(fastify: FastifyInstance) {
       }
       return reply.code(400).send({ error: err.message });
     }
-  });
-
-  // Admin: update role of a member
-  fastify.put('/api/v1/members/:npm/role', { preHandler: [blockUnauthorized(), requireWhitelisted(), adminOnly()] }, async (req, reply) => {
-    const { npm } = req.params as { npm: string };
-    const { role } = req.body as { role: 'user' | 'admin' };
-    
-    if (!['user', 'admin'].includes(role)) {
-      return reply.code(400).send({ error: 'Invalid role' });
-    }
-
-    // Check if target is superadmin (immutable)
-    if (ADMIN_NPM_LIST.includes(npm)) {
-      return reply.code(403).send({ error: 'Forbidden: superadmin role cannot be changed' });
-    }
-
-    const member = await repo.updateMemberRole(npm, role);
-    if (!member) return reply.code(404).send({ error: 'Member not found or role change blocked' });
-    invalidateMemberAuthCache(npm);
-    return { data: member };
   });
 
   fastify.post('/api/v1/auth/logout', async (req, reply) => {
