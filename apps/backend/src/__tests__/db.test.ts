@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { ADMIN_PRESET_PERMISSIONS } from '@zenith/shared';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TEST_DB_URL = process.env.TEST_DATABASE_URL || 'postgres://zenith:devpass@localhost:5433/zenith_schema_test';
@@ -98,5 +99,30 @@ describe('Database Schema', () => {
       thrown = true;
     }
     expect(thrown).toBe(true);
+  });
+
+  it('should apply granular RBAC migration cleanly', async () => {
+    const rbacTables = ['roles', 'role_permissions', 'member_roles', 'member_permissions', 'rbac_audit_logs'];
+    const tables = await sql<{ table_name: string }[]>`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = ANY(${rbacTables})
+    `;
+    expect(tables.map((t) => t.table_name).sort()).toEqual([...rbacTables].sort());
+
+    const legacyRoleColumn = await sql`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'members' AND column_name = 'role'
+    `;
+    expect(legacyRoleColumn).toHaveLength(0);
+
+    const adminPerms = await sql<{ permission: string }[]>`
+      SELECT rp.permission
+      FROM role_permissions rp
+      JOIN roles r ON r.id = rp.role_id
+      WHERE r.slug = 'admin'
+      ORDER BY rp.permission ASC
+    `;
+    expect(adminPerms).toHaveLength(23);
+    expect(adminPerms.map((row) => row.permission)).toEqual([...ADMIN_PRESET_PERMISSIONS].sort());
   });
 });

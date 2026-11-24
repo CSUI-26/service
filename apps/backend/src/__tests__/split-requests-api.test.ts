@@ -47,8 +47,8 @@ describe('Split Content Requests, Feedback & Admin Stats API integration', () =>
       url: '/api/v1/members?limit=10',
       headers: { cookie: `token=${adminToken}` },
     });
-    const nonAdmins = (listRes.json().data as Array<{ npm: string; name: string; role?: string }>).filter(
-      (m) => m.npm !== '2606888572' && m.role !== 'admin',
+    const nonAdmins = (listRes.json().data as Array<{ npm: string; name: string }>).filter(
+      (m) => m.npm !== '2606888572',
     );
     memberOne = nonAdmins[0];
     memberTwo = nonAdmins[1];
@@ -383,6 +383,12 @@ describe('Split Content Requests, Feedback & Admin Stats API integration', () =>
     });
     expect(afterRes.statusCode).toBe(200);
     const after = AdminStatsSchema.parse(afterRes.json().data);
+
+    expect(before.openContentRequests).toEqual(expect.any(Number));
+    expect(before.openFeedbackThreads).toEqual(expect.any(Number));
+    if (before.openContentRequests === undefined || before.openFeedbackThreads === undefined) {
+      throw new Error('Expected openContentRequests and openFeedbackThreads to be defined');
+    }
 
     expect(after.openContentRequests).toBe(before.openContentRequests + 1);
     expect(after.openFeedbackThreads).toBe(before.openFeedbackThreads + 1);
