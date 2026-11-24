@@ -70,30 +70,23 @@ sudo docker compose up -d --remove-orphans
 
 Prerequisites: Node.js 22+, `pnpm`, and Docker.
 
-1. Copy the development environment template and start PostgreSQL (`127.0.0.1:5433`):
-   ```bash
-   # PowerShell (Windows)
-   Copy-Item .env.dev.example .env
-
-   # Bash (macOS / Linux)
-   # cp .env.dev.example .env
-
-   docker compose -f compose.dev.yml up -d
-   ```
-2. Install dependencies, run migrations, and seed sample data + local RBAC test personas:
+1. Install workspace dependencies (first time only):
    ```bash
    pnpm install
-   pnpm db:migrate
-   pnpm seed
-   pnpm seed:dev
    ```
-3. Start the workspace dev servers (`@zenith/shared` & `@zenith/sso-ui` build automatically first):
+2. Start the dev PostgreSQL container (`127.0.0.1:5433`, pre-creates `zenith_dev`, `zenith_test`, and `zenith_schema_test`):
+   ```bash
+   docker compose -f compose.dev.yml up -d
+   ```
+3. Start the dev stack:
    ```bash
    pnpm dev
    ```
-   - **Frontend:** `http://localhost:5173` (proxies `/api/*` and `/health` to backend)
+   `pnpm dev` automatically prepares everything on first run (copies `.env.dev.example` -> `.env` if missing, waits for PostgreSQL, applies Drizzle migrations, and seeds initial content + 5 RBAC dev personas when the database is empty) and launches both dev servers:
+   - **Frontend:** `http://localhost:5173/login` (proxies `/api/*` and `/health` to backend; local image uploads served via `/api/v1/media/*`)
    - **Backend:** `http://localhost:3001`
-   - **Dev Quick Login:** With `ENABLE_DEV_AUTH=true` and `NODE_ENV !== 'production'`, `/login` displays one-click persona sign-in buttons seeded by `pnpm seed:dev` (`2606888572` Super Admin, `2606990001` Ops Admin, `2606990002` Media & Course Editor, `2606990003` Requests Moderator, `2606990004` Regular Member, plus an unregistered `403` check). Disabled (`404`) when `NODE_ENV=production` or `ENABLE_DEV_AUTH` is unset.
+   - **Dev Quick Login:** With `ENABLE_DEV_AUTH=true` and `NODE_ENV !== 'production'`, `/login` shows one-click sign-in cards for all seeded RBAC personas (`2606888572` Super Admin, `2606990001` Ops Admin, `2606990002` Media & Course Editor, `2606990003` Requests Moderator, `2606990004` Regular Member, plus an unregistered `403` test). Disabled (`404`) when `NODE_ENV=production` or `ENABLE_DEV_AUTH` is unset.
+   - **Useful shortcuts:** `pnpm seed:dev` (reset the 5 dev personas/roles) · `docker compose -f compose.dev.yml down` (stop dev DB).
 
 ---
 

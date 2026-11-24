@@ -1,10 +1,14 @@
 # Local development backing services. Start with:
 # docker compose -f compose.dev.yml up -d
+# Then run: pnpm dev
+
+name: zenith-dev
 
 services:
   postgres:
     image: postgres:17.7-bookworm
     container_name: zenith-dev-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-zenith}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpass}
@@ -13,6 +17,7 @@ services:
       - "127.0.0.1:${ZENITH_POSTGRES_PORT:-5433}:5432"
     volumes:
       - zenith_dev_pgdata:/var/lib/postgresql/data
+      - ./initdb/dev-init.sql:/docker-entrypoint-initdb.d/02-dev-databases.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zenith} -d ${POSTGRES_DB:-zenith_dev}"]
       interval: 5s
