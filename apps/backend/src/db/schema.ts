@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, text, serial, integer, boolean, jsonb, date, unique, index, check } from 'drizzle-orm/pg-core';
+import { pgTable, text, serial, integer, boolean, jsonb, date, unique, index, check, primaryKey } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
-import type { ImageConfig } from '@zenith/shared';
+import type { ImageConfig, Permission, RbacAuditTargetType } from '@zenith/shared';
 
 export const programs = pgTable('programs', {
   id: text('id').primaryKey(),
@@ -138,11 +138,13 @@ export const coursesRelations = relations(courses, ({ one }) => ({
   }),
 }));
 
-export const membersRelations = relations(members, ({ one }) => ({
+export const membersRelations = relations(members, ({ one, many }) => ({
   program: one(programs, {
     fields: [members.programId],
     references: [programs.id],
   }),
+  memberRoles: many(memberRoles, { relationName: 'member_roles_member' }),
+  memberPermissions: many(memberPermissions, { relationName: 'member_permissions_member' }),
 }));
 
 export const contentRequests = pgTable('content_requests', {
@@ -242,6 +244,104 @@ export const feedbackMessagesRelations = relations(feedbackMessages, ({ one }) =
   }),
   author: one(members, {
     fields: [feedbackMessages.authorNpm],
+    references: [members.npm],
+  }),
+}));
+
+export const roles = pgTable('roles', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  createdAt: integer('created_at').notNull().default(sql`extract(epoch from now())::int`),
+  updatedAt: integer('updated_at').notNull().default(sql`extract(epoch from now())::int`),
+});
+
+export const rolePermissions = pgTable('role_permissions', {
+  roleId: text('role_id').notNull().references(() => roles.id, { onDelete: 'cascade' }),
+  permission: text('permission').$type<Permission>().notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.roleId, table.permission] }),
+}));
+
+export const memberRoles = pgTable('member_roles', {
+  memberNpm: text('member_npm').notNull().references(() => members.npm, { onDelete: 'cascade' }),
+  roleId: text('role_id').notNull().references(() => roles.id, { onDelete: 'restrict' }),
+  assignedByNpm: text('assigned_by_npm').references(() => members.npm, { onDelete: 'set null' }),
+  assignedAt: integer('assigned_at').notNull().default(sql`extract(epoch from now())::int`),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.memberNpm, table.roleId] }),
+  roleIdx: index('idx_member_roles_role').on(table.roleId),
+}));
+
+export const memberPermissions = pgTable('member_permissions', {
+  memberNpm: text('member_npm').notNull().references(() => members.npm, { onDelete: 'cascade' }),
+  permission: text('permission').$type<Permission>().notNull(),
+  grantedByNpm: text('granted_by_npm').references(() => members.npm, { onDelete: 'set null' }),
+  grantedAt: integer('granted_at').notNull().default(sql`extract(epoch from now())::int`),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.memberNpm, table.permission] }),
+}));
+
+export const rbacAuditLogs = pgTable('rbac_audit_logs', {
+  id: serial('id').primaryKey(),
+  actorNpm: text('actor_npm').references(() => members.npm, { onDelete: 'set null' }),
+  action: text('action').notNull(),
+  targetType: text('target_type').$type<RbacAuditTargetType>().notNull(),
+  targetId: text('target_id').notNull(),
+  beforeState: jsonb('before_state').$type<Record<string, unknown> | null>(),
+  afterState: jsonb('after_state').$type<Record<string, unknown> | null>(),
+  createdAt: integer('created_at').notNull().default(sql`extract(epoch from now())::int`),
+}, (table) => ({
+  createdAtIdx: index('idx_rbac_audit_logs_created_at').on(table.createdAt.desc()),
+  targetIdx: index('idx_rbac_audit_logs_target').on(table.targetType, table.targetId),
+}));
+
+export const rolesRelations = relations(roles, ({ many }) => ({
+  permissions: many(rolePermissions),
+  memberRoles: many(memberRoles),
+}));
+
+export const rolePermissionsRelations = relations(rolePermissions, ({ one }) => ({
+  role: one(roles, {
+    fields: [rolePermissions.roleId],
+    references: [roles.id],
+  }),
+}));
+
+export const memberRolesRelations = relations(memberRoles, ({ one }) => ({
+  member: one(members, {
+    fields: [memberRoles.memberNpm],
+    references: [members.npm],
+    relationName: 'member_roles_member',
+  }),
+  role: one(roles, {
+    fields: [memberRoles.roleId],
+    references: [roles.id],
+  }),
+  assignedBy: one(members, {
+    fields: [memberRoles.assignedByNpm],
+    references: [members.npm],
+    relationName: 'member_roles_assigned_by',
+  }),
+}));
+
+export const memberPermissionsRelations = relations(memberPermissions, ({ one }) => ({
+  member: one(members, {
+    fields: [memberPermissions.memberNpm],
+    references: [members.npm],
+    relationName: 'member_permissions_member',
+  }),
+  grantedBy: one(members, {
+    fields: [memberPermissions.grantedByNpm],
+    references: [members.npm],
+    relationName: 'member_permissions_granted_by',
+  }),
+}));
+
+export const rbacAuditLogsRelations = relations(rbacAuditLogs, ({ one }) => ({
+  actor: one(members, {
+    fields: [rbacAuditLogs.actorNpm],
     references: [members.npm],
   }),
 }));
