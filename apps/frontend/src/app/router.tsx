@@ -4,7 +4,7 @@ import { RouteFallback } from '@/app/RouteFallback';
 import { AppProviders } from '@/app/providers';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
-import { AdminRoute } from '@/features/auth/AdminRoute';
+import { PermissionRoute } from '@/features/auth/PermissionRoute';
 
 import AccessDeniedPage from '@/features/auth/AccessDeniedPage';
 const LoginPage = lazy(() => import('@/features/auth/LoginPage'));
@@ -39,14 +39,78 @@ export function AppRoutes() {
             }
           >
             <Route index element={<Navigate to="/my-profile" replace />} />
-            <Route path="admin" element={<AdminRoute><AdminHubPage /></AdminRoute>} />
-            <Route path="programs" element={<AdminRoute><ProgramsPage /></AdminRoute>} />
-            <Route path="courses" element={<AdminRoute><CoursesPage /></AdminRoute>} />
-            <Route path="members" element={<AdminRoute><MembersPage /></AdminRoute>} />
-            <Route path="achievements" element={<AdminRoute><AchievementsPage /></AdminRoute>} />
-            <Route path="gallery" element={<AdminRoute><GalleryPage /></AdminRoute>} />
-            <Route path="activities" element={<AdminRoute><ActivitiesPage /></AdminRoute>} />
-            <Route path="admin/requests" element={<AdminRoute><AdminRequestsPage /></AdminRoute>} />
+            <Route path="admin" element={<PermissionRoute><AdminHubPage /></PermissionRoute>} />
+            <Route
+              path="programs"
+              element={
+                <PermissionRoute anyOf={['programs:create', 'programs:update', 'programs:delete']}>
+                  <ProgramsPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="courses"
+              element={
+                <PermissionRoute anyOf={['courses:create', 'courses:update', 'courses:delete']}>
+                  <CoursesPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="members"
+              element={
+                <PermissionRoute
+                  anyOf={[
+                    'members:create',
+                    'members:update',
+                    'members:delete',
+                    'members:read_pii',
+                    'members:assign_access',
+                  ]}
+                >
+                  <MembersPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="achievements"
+              element={
+                <PermissionRoute anyOf={['achievements:create', 'achievements:update', 'achievements:delete']}>
+                  <AchievementsPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="gallery"
+              element={
+                <PermissionRoute anyOf={['gallery:create', 'gallery:update', 'gallery:delete']}>
+                  <GalleryPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="activities"
+              element={
+                <PermissionRoute anyOf={['activities:create', 'activities:update', 'activities:delete']}>
+                  <ActivitiesPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="admin/requests"
+              element={
+                <PermissionRoute
+                  anyOf={[
+                    'content_requests:read_all',
+                    'content_requests:manage',
+                    'feedback:read_all',
+                    'feedback:manage',
+                  ]}
+                >
+                  <AdminRequestsPage />
+                </PermissionRoute>
+              }
+            />
             <Route path="my-profile" element={<MyProfilePage />} />
             <Route path="my-profile/edit" element={<EditProfilePage />} />
             <Route path="content-requests" element={<ContentRequestsPage />} />

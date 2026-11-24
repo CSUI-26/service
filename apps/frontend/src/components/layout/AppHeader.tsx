@@ -18,14 +18,14 @@ type NavItemWithDescription = NavItem & { description?: string };
 
 export function AppHeader() {
   const { pathname } = useLocation();
-  const { user, logout } = useAuth();
+  const { user, logout, hasAdminAccess } = useAuth();
 
   const items = navItems as NavItemWithDescription[];
   const current = findNavItem(pathname) as NavItemWithDescription | undefined;
   const CurrentIcon = current?.icon ?? User;
 
-  const memberItems = items.filter((item) => !item.requireAdmin);
-  const adminItems = items.filter((item) => item.requireAdmin);
+  const memberItems = items.filter((item) => !item.requireAdminAccess);
+  const adminItems = items.filter((item) => item.requireAdminAccess);
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border bg-card/85 backdrop-blur-xl">
@@ -105,7 +105,7 @@ export function AppHeader() {
                 );
               })}
 
-              {user?.isAdmin && adminItems.length > 0 ? (
+              {hasAdminAccess && adminItems.length > 0 ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuLabel className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
