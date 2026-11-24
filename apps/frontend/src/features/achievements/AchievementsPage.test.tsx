@@ -1,10 +1,63 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Achievement } from '@zenith/shared';
+import type { Achievement, Permission } from '@zenith/shared';
+import type { AuthState } from '@/features/auth/AuthProvider';
+import type { AuthUser } from '@/features/auth/types';
+import { AuthContext } from '@/features/auth/useAuth';
 import AchievementsPage from './AchievementsPage';
 import { achievementsApi } from '@/features/achievements/api';
 import * as apiModule from '@/lib/api';
+
+function makeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
+  return {
+    nama: 'Test Member',
+    npm: '2606123456',
+    isWhitelisted: true,
+    isSuperAdmin: false,
+    roles: [],
+    permissions: [],
+    ...overrides,
+  };
+}
+
+function makeAuthState(user: AuthUser): AuthState {
+  const hasPermission = (permission: Permission): boolean =>
+    Boolean(user.isWhitelisted && (user.isSuperAdmin || user.permissions.includes(permission)));
+
+  const hasAnyPermission = (permissions: readonly Permission[]): boolean => {
+    if (permissions.length === 0) return false;
+    return Boolean(
+      user.isWhitelisted &&
+        (user.isSuperAdmin || permissions.some((p) => user.permissions.includes(p))),
+    );
+  };
+
+  const hasAdminAccess = Boolean(
+    user.isWhitelisted && (user.isSuperAdmin || user.permissions.length > 0),
+  );
+
+  return {
+    user,
+    loading: false,
+    error: null,
+    login: vi.fn(),
+    logout: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+    setSessionUser: vi.fn(),
+    hasPermission,
+    hasAnyPermission,
+    hasAdminAccess,
+  };
+}
+
+function renderAchievementsPage(user: AuthUser) {
+  return render(
+    <AuthContext.Provider value={makeAuthState(user)}>
+      <AchievementsPage />
+    </AuthContext.Provider>,
+  );
+}
 
 const ACHIEVEMENTS_FIXTURE: Achievement[] = [
   {
@@ -83,7 +136,12 @@ describe('AchievementsPage', () => {
   });
 
   it('renders unified table with image previews for both featured and regular achievements and highlights featured rows', async () => {
-    render(<AchievementsPage />);
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Super Admin',
+        isSuperAdmin: true,
+      }),
+    );
 
     expect(await screen.findByText('IOAI Silver Winner')).toBeInTheDocument();
     expect(screen.getByText('GEMASTIK Gold')).toBeInTheDocument();
@@ -122,7 +180,12 @@ describe('AchievementsPage', () => {
       },
     });
 
-    render(<AchievementsPage />);
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Super Admin',
+        isSuperAdmin: true,
+      }),
+    );
     await screen.findByText('GEMASTIK Gold');
 
     await user.click(screen.getByRole('button', { name: /add achievement/i }));
@@ -191,7 +254,12 @@ describe('AchievementsPage', () => {
       currentItems = currentItems.filter((item) => item.id !== id);
     });
 
-    render(<AchievementsPage />);
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Super Admin',
+        isSuperAdmin: true,
+      }),
+    );
     expect(await screen.findByText('COMPFEST Finalist')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Delete COMPFEST Finalist' }));
@@ -206,7 +274,12 @@ describe('AchievementsPage', () => {
   });
 
   it('passes anti-slop copy and button accessibility checks', async () => {
-    render(<AchievementsPage />);
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Super Admin',
+        isSuperAdmin: true,
+      }),
+    );
     await screen.findByText('GEMASTIK Gold');
 
     expect(document.body.textContent).not.toContain('—');
@@ -218,5 +291,77 @@ describe('AchievementsPage', () => {
         button.getAttribute('aria-label')?.trim() || button.textContent?.trim() || '';
       expect(accessibleText.length).toBeGreaterThan(0);
     }
+  });
+
+  it('hides Add achievement, Edit, Delete, and Actions column for read-only user', async () => {
+    const user = userEvent.setup();
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Achievement Reader',
+        permissions: [],
+      }),
+    );
+
+    expect(await screen.findByText('IOAI Silver Winner')).toBeInTheDocument();
+    expect(screen.getByText('GEMASTIK Gold')).toBeInTheDocument();
+    expect(screen.getByText('COMPFEST Finalist')).toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: /add achievement/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit IOAI Silver Winner' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete IOAI Silver Winner' })).not.toBeInTheDocument();
+
+    await user.keyboard('n');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows Add achievement without Edit, Delete, or Actions column for achievements:create only', async () => {
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Achievement Creator',
+        permissions: ['achievements:create'],
+      }),
+    );
+
+    expect(await screen.findByText('GEMASTIK Gold')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add achievement/i })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit GEMASTIK Gold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete GEMASTIK Gold' })).not.toBeInTheDocument();
+  });
+
+  it('shows only Edit action for achievements:update and hides Delete inside dialog', async () => {
+    const user = userEvent.setup();
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Achievement Editor',
+        permissions: ['achievements:update'],
+      }),
+    );
+
+    expect(await screen.findByText('GEMASTIK Gold')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add achievement/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit GEMASTIK Gold' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete GEMASTIK Gold' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit GEMASTIK Gold' }));
+    expect(await screen.findByRole('heading', { name: 'Edit achievement' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('shows only Delete action for achievements:delete', async () => {
+    renderAchievementsPage(
+      makeAuthUser({
+        nama: 'Achievement Deleter',
+        permissions: ['achievements:delete'],
+      }),
+    );
+
+    expect(await screen.findByText('GEMASTIK Gold')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add achievement/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit GEMASTIK Gold' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete GEMASTIK Gold' })).toBeInTheDocument();
   });
 });

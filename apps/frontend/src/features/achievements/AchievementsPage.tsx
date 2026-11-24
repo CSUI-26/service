@@ -36,6 +36,7 @@ import {
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useResourceList } from '@/hooks/useResourceList';
+import { useAuth } from '@/features/auth/useAuth';
 
 const PAGE_SIZE = 12;
 
@@ -55,6 +56,12 @@ function imageStyle(cfg?: ImageConfig) {
 
 export default function AchievementsPage() {
   useDocumentTitle('Achievements');
+
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('achievements:create');
+  const canUpdate = hasPermission('achievements:update');
+  const canDelete = hasPermission('achievements:delete');
+  const hasRowActions = canUpdate || canDelete;
 
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('');
@@ -84,18 +91,20 @@ export default function AchievementsPage() {
   }, [list.data, yearFilter]);
 
   const openCreate = () => {
+    if (!canCreate) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (item: Achievement) => {
+    if (!canUpdate) return;
     setEditing(item);
     setFormOpen(true);
   };
 
   useKeyboardShortcuts(
     {
-      n: openCreate,
+      ...(canCreate ? { n: openCreate } : {}),
       '/': (event) => {
         event.preventDefault();
         searchRef.current?.focus();
@@ -105,6 +114,8 @@ export default function AchievementsPage() {
   );
 
   const submit = async (values: AchievementFormValues) => {
+    if (editing && !canUpdate) return;
+    if (!editing && !canCreate) return;
     const payload = toAchievementPayload(values);
     const snapshot = list.data;
     setSaving(true);
@@ -139,7 +150,7 @@ export default function AchievementsPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !canDelete) return;
     const target = deleting;
     const snapshot = list.data;
     setRemoving(true);
@@ -171,15 +182,25 @@ export default function AchievementsPage() {
         title="Achievements"
         description={
           <>
-            Manage competition achievements, photos, and featured highlights. Press <Kbd>n</Kbd> to
-            add, <Kbd>/</Kbd> to search.
+            Manage competition achievements, photos, and featured highlights.{' '}
+            {canCreate ? (
+              <>
+                Press <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
+              </>
+            ) : (
+              <>
+                Press <Kbd>/</Kbd> to search.
+              </>
+            )}
           </>
         }
         actions={
-          <Button type="button" onClick={openCreate}>
-            <Plus aria-hidden="true" />
-            Add achievement
-          </Button>
+          canCreate ? (
+            <Button type="button" onClick={openCreate}>
+              <Plus aria-hidden="true" />
+              Add achievement
+            </Button>
+          ) : undefined
         }
       />
 
@@ -244,19 +265,21 @@ export default function AchievementsPage() {
             description={
               hasFilter
                 ? 'Change the search keyword, year, or status filter.'
-                : 'Add the first achievement to populate the showcase and archive.'
+                : canCreate
+                  ? 'Add the first achievement to populate the showcase and archive.'
+                  : 'No achievements are listed yet.'
             }
             action={
               hasFilter ? (
                 <Button type="button" variant="outline" onClick={resetFilters}>
                   Reset filter
                 </Button>
-              ) : (
+              ) : canCreate ? (
                 <Button type="button" onClick={openCreate}>
                   <Plus aria-hidden="true" />
                   Add achievement
                 </Button>
-              )
+              ) : undefined
             }
           />
         }
@@ -270,7 +293,7 @@ export default function AchievementsPage() {
                 <TableHead className="px-3">Award</TableHead>
                 <TableHead className="px-3 font-mono">Year</TableHead>
                 <TableHead className="px-3">Highlight</TableHead>
-                <TableHead className="px-3 text-right">Actions</TableHead>
+                {hasRowActions ? <TableHead className="px-3 text-right">Actions</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -356,28 +379,34 @@ export default function AchievementsPage() {
                     )}
                   </TableCell>
 
-                  <TableCell className="px-3 py-2 text-right">
-                    <div className="inline-flex items-center justify-end gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Edit ${item.title}`}
-                        onClick={() => openEdit(item)}
-                      >
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Delete ${item.title}`}
-                        onClick={() => setDeleting(item)}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  {hasRowActions ? (
+                    <TableCell className="px-3 py-2 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {canUpdate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Edit ${item.title}`}
+                            onClick={() => openEdit(item)}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${item.title}`}
+                            onClick={() => setDeleting(item)}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
@@ -397,10 +426,14 @@ export default function AchievementsPage() {
         onOpenChange={setFormOpen}
         editing={editing}
         saving={saving}
-        onDelete={(item) => {
-          setFormOpen(false);
-          setDeleting(item);
-        }}
+        onDelete={
+          canDelete
+            ? (item) => {
+                setFormOpen(false);
+                setDeleting(item);
+              }
+            : undefined
+        }
         onSubmit={submit}
       />
 
