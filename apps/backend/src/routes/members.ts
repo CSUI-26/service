@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  adminOnly,
   blockUnauthorized,
   optionalAuth,
+  requirePermission,
   serializeMemberForViewer,
 } from '../middleware/auth.js';
+import { ADMIN_NPM_LIST } from '../config/auth.js';
 import * as repo from '../db/repository.js';
 import { MemberCreateSchema, MemberUpdateSchema } from '../schemas/index.js';
 import { parsePaging } from './courses.js';
@@ -50,26 +51,44 @@ export async function memberRoutes(fastify: FastifyInstance) {
     return { data: serializeMemberForViewer(member, req.user) };
   });
 
-  fastify.post('/api/v1/members', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
-    const body = MemberCreateSchema.parse(req.body);
-    const existing = await repo.getMemberByNpm(body.npm);
-    if (existing) return reply.code(409).send({ error: 'Member exists' });
-    const member = await repo.createMember(body);
-    return reply.code(201).send({ data: member });
-  });
+  fastify.post(
+    '/api/v1/members',
+    { preHandler: [blockUnauthorized(), requirePermission('members:create')] },
+    async (req, reply) => {
+      const body = MemberCreateSchema.omit({ role: true }).parse(req.body);
+      const existing = await repo.getMemberByNpm(body.npm);
+      if (existing) return reply.code(409).send({ error: 'Member exists' });
+      const member = await repo.createMember(body);
+      return reply.code(201).send({ data: member });
+    },
+  );
 
-  fastify.put('/api/v1/members/:npm', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
-    const { npm } = req.params as { npm: string };
-    const body = MemberUpdateSchema.parse(req.body);
-    const member = await repo.updateMember(npm, body);
-    if (!member) return reply.code(404).send({ error: 'Member not found' });
-    return { data: member };
-  });
+  fastify.put(
+    '/api/v1/members/:npm',
+    { preHandler: [blockUnauthorized(), requirePermission('members:update')] },
+    async (req, reply) => {
+      const { npm } = req.params as { npm: string };
+      if (ADMIN_NPM_LIST.includes(npm) && !req.user?.isSuperAdmin) {
+        return reply.code(403).send({ error: 'Forbidden: cannot modify superadmin member' });
+      }
+      const body = MemberUpdateSchema.omit({ role: true }).parse(req.body);
+      const member = await repo.updateMember(npm, body);
+      if (!member) return reply.code(404).send({ error: 'Member not found' });
+      return { data: member };
+    },
+  );
 
-  fastify.delete('/api/v1/members/:npm', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
-    const { npm } = req.params as { npm: string };
-    const deleted = await repo.deleteMember(npm);
-    if (!deleted) return reply.code(404).send({ error: 'Member not found' });
-    return { data: { npm } };
-  });
+  fastify.delete(
+    '/api/v1/members/:npm',
+    { preHandler: [blockUnauthorized(), requirePermission('members:delete')] },
+    async (req, reply) => {
+      const { npm } = req.params as { npm: string };
+      if (ADMIN_NPM_LIST.includes(npm)) {
+        return reply.code(403).send({ error: 'Forbidden: superadmin cannot be deleted' });
+      }
+      const deleted = await repo.deleteMember(npm);
+      if (!deleted) return reply.code(404).send({ error: 'Member not found' });
+      return { data: { npm } };
+    },
+  );
 }

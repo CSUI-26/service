@@ -21,7 +21,6 @@ function mapMemberRow(row: typeof members.$inferSelect, programName?: string | n
     niche: row.niche ?? '',
     quotes: row.quotes ?? '',
     foto: row.foto,
-    role: row.role === 'admin' ? 'admin' : 'user',
   };
 }
 
@@ -126,7 +125,6 @@ export async function createMember(member: Member): Promise<Member> {
     niche: member.niche || '',
     quotes: member.quotes || '',
     foto: member.foto,
-    role: member.role || 'user',
   });
   invalidateMemberAuthCache(member.npm);
   return (await getMemberByNpm(member.npm))!;
@@ -170,21 +168,4 @@ export async function deleteMember(npm: string): Promise<boolean> {
     return true;
   }
   return false;
-}
-
-export async function updateMemberRole(npm: string, newRole: 'user' | 'admin'): Promise<Member | null> {
-  const member = await getMemberByNpm(npm);
-  if (!member) return null;
-
-  const adminNPMs = (process.env.ADMIN_NPM_LIST || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (adminNPMs.includes(npm) && newRole !== 'admin') {
-    return null;
-  }
-
-  await db
-    .update(members)
-    .set({ role: newRole, updatedAt: sql`extract(epoch from now())::int` })
-    .where(eq(members.npm, npm));
-  invalidateMemberAuthCache(npm);
-  return getMemberByNpm(npm);
 }
