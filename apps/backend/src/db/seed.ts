@@ -212,7 +212,6 @@ async function seedMembers() {
       niche: member.niche || null,
       quotes: member.quotes || null,
       foto: { config: fotoConfig, url: migratedUrl },
-      role: 'user',
     };
   });
 
