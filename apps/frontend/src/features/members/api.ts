@@ -18,10 +18,5 @@ export const membersApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  updateRole: (npm: string, role: 'user' | 'admin') =>
-    api<{ data: Member }>(`/members/${npm}/role`, {
-      method: 'PUT',
-      body: JSON.stringify({ role }),
-    }),
   remove: (npm: string) => api<void>(`/members/${npm}`, { method: 'DELETE' }),
 };
