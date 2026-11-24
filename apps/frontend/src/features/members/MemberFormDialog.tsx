@@ -62,7 +62,7 @@ interface MemberFormDialogProps {
   onOpenChange: (open: boolean) => void;
   editing: Member | null;
   saving: boolean;
-  isAdmin?: boolean;
+  canDelete?: boolean;
   onDelete?: (member: Member) => void;
   onPhotoSaved?: (member: Member) => void;
   onSubmit: (values: MemberFormValues) => void;
@@ -73,7 +73,7 @@ export function MemberFormDialog({
   onOpenChange,
   editing,
   saving,
-  isAdmin = false,
+  canDelete = false,
   onDelete,
   onPhotoSaved,
   onSubmit,
@@ -83,33 +83,12 @@ export function MemberFormDialog({
     defaultValues: toFormValues(editing),
   });
 
-  const [roleOverride, setRoleOverride] = useState<{ npm: string; role: string } | null>(null);
-  const [savingRole, setSavingRole] = useState(false);
   const [programs, setPrograms] = useState<Program[]>([]);
-
-  const roleValue =
-    editing && roleOverride?.npm === editing.npm
-      ? roleOverride.role
-      : editing?.role || 'user';
 
   useEffect(() => {
     if (!open) return;
     programsApi.list().then((res) => setPrograms(res.data)).catch(() => {});
   }, [open]);
-
-  const handleRoleChange = async (newRole: string) => {
-    if (!editing || !isAdmin) return;
-    setSavingRole(true);
-    try {
-      await membersApi.updateRole(editing.npm, newRole as 'user' | 'admin');
-      setRoleOverride({ npm: editing.npm, role: newRole });
-      toast.success(`Role changed to ${newRole}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to change role');
-    } finally {
-      setSavingRole(false);
-    }
-  };
   const {
     control,
     register,
@@ -146,7 +125,7 @@ export function MemberFormDialog({
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <div>
-            {editing && isAdmin && onDelete ? (
+            {editing && canDelete && onDelete ? (
               <Button
                 type="button"
                 variant="destructive"
@@ -347,25 +326,6 @@ export function MemberFormDialog({
           ) : null}
         </div>
       </FieldGroup>
-
-      {isAdmin && editing ? (
-        <div className="space-y-2 border-t pt-4">
-          <label className="text-sm font-medium" htmlFor="member-role">Edit Role</label>
-          <Select
-            value={roleValue}
-            onValueChange={handleRoleChange}
-            disabled={savingRole}
-          >
-            <SelectTrigger id="member-role" className="w-full">
-              <SelectValue placeholder="Role" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="user">User</SelectItem>
-              <SelectItem value="admin">Admin</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      ) : null}
     </FormDialog>
   );
 }

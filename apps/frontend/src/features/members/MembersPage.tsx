@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Pencil, Plus, RotateCcw, Trash2, Users } from 'lucide-react';
+import { Pencil, Plus, RotateCcw, Shield, Trash2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
@@ -24,6 +24,7 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useResourceList } from '@/hooks/useResourceList';
 import { MemberAvatar } from '@/features/members/MemberCard';
 import { MemberFormDialog } from '@/features/members/MemberFormDialog';
+import { MemberAccessDialog } from '@/features/roles/MemberAccessDialog';
 import { membersApi } from '@/features/members/api';
 import { programsApi } from '@/features/programs/api';
 import type { Program } from '@/features/programs/types';
@@ -36,8 +37,13 @@ const PAGE_SIZE = 12;
 export default function MembersPage() {
   useDocumentTitle('Members');
 
-  const { user } = useAuth();
-  const isAdmin = user?.isAdmin ?? false;
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('members:create');
+  const canUpdate = hasPermission('members:update');
+  const canDelete = hasPermission('members:delete');
+  const canAssignAccess = hasPermission('members:assign_access');
+  const hasRowActions = canUpdate || canAssignAccess || canDelete;
+
   const [search, setSearch] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -61,6 +67,7 @@ export default function MembersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [deleting, setDeleting] = useState<Member | null>(null);
+  const [accessTarget, setAccessTarget] = useState<{ npm: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -75,27 +82,31 @@ export default function MembersPage() {
   for (const program of programs) programItems[program.id] = program.name;
 
   const openCreate = () => {
+    if (!canCreate) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (member: Member) => {
+    if (!canUpdate) return;
     setEditing(member);
     setFormOpen(true);
   };
 
   useKeyboardShortcuts(
     {
-      n: openCreate,
+      ...(canCreate ? { n: openCreate } : {}),
       '/': (event) => {
         event.preventDefault();
         searchRef.current?.focus();
       },
     },
-    !formOpen && !deleting,
+    !formOpen && !deleting && !accessTarget,
   );
 
   const submit = async (values: MemberFormValues) => {
+    if (editing && !canUpdate) return;
+    if (!editing && !canCreate) return;
     const payload = {
       ...toMemberPayload(values),
       major: programs.find((program) => program.id === values.programId)?.name ?? '',
@@ -136,7 +147,7 @@ export default function MembersPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !canDelete) return;
     const target = deleting;
     const snapshot = list.data;
     setRemoving(true);
@@ -167,15 +178,25 @@ export default function MembersPage() {
         title="Members"
         description={
           <>
-            Member directory with social links. Press <Kbd>n</Kbd> to add,{' '}
-            <Kbd>/</Kbd> to search.
+            Member directory with social links.{' '}
+            {canCreate ? (
+              <>
+                Press <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
+              </>
+            ) : (
+              <>
+                Press <Kbd>/</Kbd> to search.
+              </>
+            )}
           </>
         }
         actions={
-          <Button type="button" onClick={openCreate}>
-            <Plus aria-hidden="true" />
-            Add member
-          </Button>
+          canCreate ? (
+            <Button type="button" onClick={openCreate}>
+              <Plus aria-hidden="true" />
+              Add member
+            </Button>
+          ) : undefined
         }
       />
 
@@ -225,19 +246,21 @@ export default function MembersPage() {
             description={
               hasFilter
                 ? 'Change the keyword or filter used.'
-                : 'Add the first member to populate the directory.'
+                : canCreate
+                  ? 'Add the first member to populate the directory.'
+                  : 'No members are listed in the directory yet.'
             }
             action={
               hasFilter ? (
                 <Button type="button" variant="outline" onClick={resetFilters}>
                   Reset filter
                 </Button>
-              ) : (
+              ) : canCreate ? (
                 <Button type="button" onClick={openCreate}>
                   <Plus aria-hidden="true" />
                   Add member
                 </Button>
-              )
+              ) : undefined
             }
           />
         }
@@ -251,7 +274,7 @@ export default function MembersPage() {
                 <TableHead className="px-3">Nickname</TableHead>
                 <TableHead className="px-3">Study Program</TableHead>
                 <TableHead className="px-3">Niche</TableHead>
-                {isAdmin ? <TableHead className="px-3 text-right">Actions</TableHead> : null}
+                {hasRowActions ? <TableHead className="px-3 text-right">Actions</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -275,28 +298,46 @@ export default function MembersPage() {
                   <TableCell className="max-w-52 truncate px-3 text-muted-foreground">
                     {member.niche || '-'}
                   </TableCell>
-                  {isAdmin ? (
+                  {hasRowActions ? (
                     <TableCell className="px-3 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => openEdit(member)}
-                          aria-label={`Edit ${member.name}`}
-                        >
-                          <Pencil aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => setDeleting(member)}
-                          aria-label={`Delete ${member.name}`}
-                          className="text-destructive hover:text-destructive"
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
+                        {canUpdate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEdit(member)}
+                            aria-label={`Edit ${member.name}`}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {canAssignAccess ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() =>
+                              setAccessTarget({ npm: member.npm, name: member.name })
+                            }
+                            aria-label="Manage access"
+                            title="Manage access"
+                          >
+                            <Shield aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setDeleting(member)}
+                            aria-label={`Delete ${member.name}`}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   ) : null}
@@ -318,12 +359,21 @@ export default function MembersPage() {
         onOpenChange={setFormOpen}
         editing={editing}
         saving={saving}
-        isAdmin={isAdmin}
+        canDelete={canDelete}
         onDelete={(member) => { setFormOpen(false); setDeleting(member); }}
         onPhotoSaved={(saved) => {
           list.mutate((prev) => prev.map((item) => (item.npm === saved.npm ? saved : item)));
         }}
         onSubmit={submit}
+      />
+
+      <MemberAccessDialog
+        open={Boolean(accessTarget)}
+        onOpenChange={(open) => {
+          if (!open) setAccessTarget(null);
+        }}
+        member={accessTarget}
+        onSaved={list.reload}
       />
 
       <ConfirmDialog
