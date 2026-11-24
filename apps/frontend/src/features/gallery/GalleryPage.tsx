@@ -33,6 +33,7 @@ import { toGalleryPayload, type GalleryFormValues } from '@/features/gallery/sch
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useResourceList } from '@/hooks/useResourceList';
+import { useAuth } from '@/features/auth/useAuth';
 
 const PAGE_SIZE = 12;
 
@@ -61,6 +62,12 @@ function imageStyle(cfg?: ImageConfig) {
 export default function GalleryPage() {
   useDocumentTitle('Gallery');
 
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('gallery:create');
+  const canUpdate = hasPermission('gallery:update');
+  const canDelete = hasPermission('gallery:delete');
+  const hasRowActions = canUpdate || canDelete;
+
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -77,18 +84,20 @@ export default function GalleryPage() {
   });
 
   const openCreate = () => {
+    if (!canCreate) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (item: GalleryItem) => {
+    if (!canUpdate) return;
     setEditing(item);
     setFormOpen(true);
   };
 
   useKeyboardShortcuts(
     {
-      n: openCreate,
+      ...(canCreate ? { n: openCreate } : {}),
       '/': (event) => {
         event.preventDefault();
         searchRef.current?.focus();
@@ -98,6 +107,8 @@ export default function GalleryPage() {
   );
 
   const submit = async (values: GalleryFormValues) => {
+    if (editing && !canUpdate) return;
+    if (!editing && !canCreate) return;
     const payload = toGalleryPayload(values);
     setSaving(true);
     try {
@@ -119,7 +130,7 @@ export default function GalleryPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !canDelete) return;
     const target = deleting;
     const snapshot = list.data;
     setRemoving(true);
@@ -150,15 +161,25 @@ export default function GalleryPage() {
         title="Gallery"
         description={
           <>
-            Manage cohort photos, character illustrations, and homepage highlights. Press{' '}
-            <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
+            Manage cohort photos, character illustrations, and homepage highlights.{' '}
+            {canCreate ? (
+              <>
+                Press <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
+              </>
+            ) : (
+              <>
+                Press <Kbd>/</Kbd> to search.
+              </>
+            )}
           </>
         }
         actions={
-          <Button type="button" onClick={openCreate}>
-            <Plus aria-hidden="true" />
-            Add item
-          </Button>
+          canCreate ? (
+            <Button type="button" onClick={openCreate}>
+              <Plus aria-hidden="true" />
+              Add item
+            </Button>
+          ) : undefined
         }
       />
 
@@ -208,19 +229,21 @@ export default function GalleryPage() {
             description={
               hasFilter
                 ? 'Change the search keyword or category filter.'
-                : 'Add the first cohort photo, mascot illustration, or homepage highlight.'
+                : canCreate
+                  ? 'Add the first cohort photo, mascot illustration, or homepage highlight.'
+                  : 'No gallery items are listed yet.'
             }
             action={
               hasFilter ? (
                 <Button type="button" variant="outline" onClick={resetFilters}>
                   Reset filter
                 </Button>
-              ) : (
+              ) : canCreate ? (
                 <Button type="button" onClick={openCreate}>
                   <Plus aria-hidden="true" />
                   Add item
                 </Button>
-              )
+              ) : undefined
             }
           />
         }
@@ -234,7 +257,7 @@ export default function GalleryPage() {
                 <TableHead className="px-3">Title & Alt</TableHead>
                 <TableHead className="px-3">Category</TableHead>
                 <TableHead className="px-3 font-mono">Order</TableHead>
-                <TableHead className="px-3 text-right">Actions</TableHead>
+                {hasRowActions ? <TableHead className="px-3 text-right">Actions</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -273,29 +296,35 @@ export default function GalleryPage() {
                   <TableCell className="px-3 font-mono tabular-nums text-muted-foreground">
                     {item.position}
                   </TableCell>
-                  <TableCell className="px-3 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEdit(item)}
-                        aria-label={`Edit ${item.title}`}
-                      >
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setDeleting(item)}
-                        aria-label={`Delete ${item.title}`}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  {hasRowActions ? (
+                    <TableCell className="px-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        {canUpdate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEdit(item)}
+                            aria-label={`Edit ${item.title}`}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setDeleting(item)}
+                            aria-label={`Delete ${item.title}`}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
@@ -315,10 +344,14 @@ export default function GalleryPage() {
         onOpenChange={setFormOpen}
         editing={editing}
         saving={saving}
-        onDelete={(item) => {
-          setFormOpen(false);
-          setDeleting(item);
-        }}
+        onDelete={
+          canDelete
+            ? (item) => {
+                setFormOpen(false);
+                setDeleting(item);
+              }
+            : undefined
+        }
         onImageSaved={list.reload}
         onSubmit={submit}
       />
