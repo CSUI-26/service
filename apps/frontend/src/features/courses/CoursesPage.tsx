@@ -31,6 +31,7 @@ import { CourseFormDialog } from '@/features/courses/CourseFormDialog';
 import type { CourseFormValues } from '@/features/courses/schema';
 import type { Course, CourseRow, ProgramOption } from '@/features/courses/types';
 import type { Program } from '@/features/programs/types';
+import { useAuth } from '@/features/auth/useAuth';
 
 const PAGE_SIZE = 20;
 
@@ -48,6 +49,12 @@ function normalizeSemester(value: string): string {
 
 export default function CoursesPage() {
   useDocumentTitle('Courses');
+
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('courses:create');
+  const canUpdate = hasPermission('courses:update');
+  const canDelete = hasPermission('courses:delete');
+  const hasRowActions = canUpdate || canDelete;
 
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
@@ -82,18 +89,20 @@ export default function CoursesPage() {
   }, []);
 
   const openCreate = () => {
+    if (!canCreate) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (row: CourseRow) => {
+    if (!canUpdate) return;
     setEditing(row);
     setFormOpen(true);
   };
 
   useKeyboardShortcuts(
     {
-      n: openCreate,
+      ...(canCreate ? { n: openCreate } : {}),
       '/': (event) => {
         event.preventDefault();
         searchRef.current?.focus();
@@ -103,6 +112,8 @@ export default function CoursesPage() {
   );
 
   const submit = async (values: CourseFormValues) => {
+    if (editing && !canUpdate) return;
+    if (!editing && !canCreate) return;
     const semester = normalizeSemester(values.semester);
     const course: Course = {
       ...(editing?.course.id ? { id: editing.course.id } : {}),
@@ -180,6 +191,7 @@ export default function CoursesPage() {
   };
 
   const confirmDelete = async () => {
+    if (!canDelete) return;
     const targetId = deleting?.course.id;
     if (targetId === undefined) return;
     const snapshot = list.data;
@@ -218,15 +230,25 @@ export default function CoursesPage() {
         title="Courses"
         description={
           <>
-            Search and manage courses for each study program. Press <Kbd>n</Kbd> to add,{' '}
-            <Kbd>/</Kbd> to search.
+            Search and manage courses for each study program.{' '}
+            {canCreate ? (
+              <>
+                Press <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
+              </>
+            ) : (
+              <>
+                Press <Kbd>/</Kbd> to search.
+              </>
+            )}
           </>
         }
         actions={
-          <Button type="button" onClick={openCreate}>
-            <Plus aria-hidden="true" />
-            Add course
-          </Button>
+          canCreate ? (
+            <Button type="button" onClick={openCreate}>
+              <Plus aria-hidden="true" />
+              Add course
+            </Button>
+          ) : undefined
         }
       />
 
@@ -298,19 +320,21 @@ export default function CoursesPage() {
             description={
               hasFilter
                 ? 'Change the keyword or filter used.'
-                : 'Add the first course for an existing study program.'
+                : canCreate
+                  ? 'Add the first course for an existing study program.'
+                  : 'No courses are listed yet.'
             }
             action={
               hasFilter ? (
                 <Button type="button" variant="outline" onClick={resetFilters}>
                   Reset filter
                 </Button>
-              ) : (
+              ) : canCreate ? (
                 <Button type="button" onClick={openCreate}>
                   <Plus aria-hidden="true" />
                   Add course
                 </Button>
-              )
+              ) : undefined
             }
           />
         }
@@ -324,7 +348,7 @@ export default function CoursesPage() {
                 <TableHead className="px-3">Study Program</TableHead>
                 <TableHead className="px-3 font-mono">Term</TableHead>
                 <TableHead className="px-3 font-mono">Credits</TableHead>
-                <TableHead className="px-3 text-right">Actions</TableHead>
+                {hasRowActions ? <TableHead className="px-3 text-right">Actions</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -359,29 +383,35 @@ export default function CoursesPage() {
                   <TableCell className="px-3 font-mono tabular-nums">
                     {row.course.sks} SKS
                   </TableCell>
-                  <TableCell className="px-3 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEdit(row)}
-                        aria-label={`Edit ${row.course.name}`}
-                      >
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setDeleting(row)}
-                        aria-label={`Delete ${row.course.name}`}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  {hasRowActions ? (
+                    <TableCell className="px-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        {canUpdate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEdit(row)}
+                            aria-label={`Edit ${row.course.name}`}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setDeleting(row)}
+                            aria-label={`Delete ${row.course.name}`}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>

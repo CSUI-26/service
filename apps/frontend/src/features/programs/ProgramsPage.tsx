@@ -24,6 +24,7 @@ import { ProgramFormDialog } from '@/features/programs/ProgramFormDialog';
 import { programsApi } from '@/features/programs/api';
 import type { ProgramFormValues } from '@/features/programs/schema';
 import type { Program } from '@/features/programs/types';
+import { useAuth } from '@/features/auth/useAuth';
 
 function toPayload(values: ProgramFormValues): Program {
   return {
@@ -44,6 +45,12 @@ function toPayload(values: ProgramFormValues): Program {
 export default function ProgramsPage() {
   useDocumentTitle('Study Programs');
 
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('programs:create');
+  const canUpdate = hasPermission('programs:update');
+  const canDelete = hasPermission('programs:delete');
+  const hasRowActions = canUpdate || canDelete;
+
   const list = useResourceList<Program>({ path: '/programs', pageSize: 100 });
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Program | null>(null);
@@ -52,18 +59,22 @@ export default function ProgramsPage() {
   const [removing, setRemoving] = useState(false);
 
   const openCreate = () => {
+    if (!canCreate) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (program: Program) => {
+    if (!canUpdate) return;
     setEditing(program);
     setFormOpen(true);
   };
 
-  useKeyboardShortcuts({ n: openCreate }, !formOpen && !deleting);
+  useKeyboardShortcuts(canCreate ? { n: openCreate } : {}, !formOpen && !deleting);
 
   const submit = async (values: ProgramFormValues) => {
+    if (editing && !canUpdate) return;
+    if (!editing && !canCreate) return;
     const payload = toPayload(values);
     const snapshot = list.data;
     setSaving(true);
@@ -109,7 +120,7 @@ export default function ProgramsPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !canDelete) return;
     const snapshot = list.data;
     const target = deleting;
     setRemoving(true);
@@ -133,14 +144,22 @@ export default function ProgramsPage() {
         title="Study Programs"
         description={
           <>
-            Manage study programs and their curriculum links. Press <Kbd>n</Kbd> to add.
+            Manage study programs and their curriculum links.
+            {canCreate ? (
+              <>
+                {' '}
+                Press <Kbd>n</Kbd> to add.
+              </>
+            ) : null}
           </>
         }
         actions={
-          <Button type="button" onClick={openCreate}>
-            <Plus aria-hidden="true" />
-            Add program
-          </Button>
+          canCreate ? (
+            <Button type="button" onClick={openCreate}>
+              <Plus aria-hidden="true" />
+              Add program
+            </Button>
+          ) : undefined
         }
       />
 
@@ -154,12 +173,18 @@ export default function ProgramsPage() {
           <EmptyState
             icon={GraduationCap}
             title="No study programs yet"
-            description="Add the first study program so courses can be grouped."
+            description={
+              canCreate
+                ? 'Add the first study program so courses can be grouped.'
+                : 'No study programs are listed yet.'
+            }
             action={
-              <Button type="button" onClick={openCreate}>
-                <Plus aria-hidden="true" />
-                Add program
-              </Button>
+              canCreate ? (
+                <Button type="button" onClick={openCreate}>
+                  <Plus aria-hidden="true" />
+                  Add program
+                </Button>
+              ) : undefined
             }
           />
         }
@@ -173,7 +198,7 @@ export default function ProgramsPage() {
                 <TableHead className="px-3">Slug</TableHead>
                 <TableHead className="px-3 font-mono">Semesters</TableHead>
                 <TableHead className="px-3">Courses</TableHead>
-                <TableHead className="px-3 text-right">Actions</TableHead>
+                {hasRowActions ? <TableHead className="px-3 text-right">Actions</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -199,29 +224,35 @@ export default function ProgramsPage() {
                       View courses
                     </Link>
                   </TableCell>
-                  <TableCell className="px-3 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEdit(program)}
-                        aria-label={`Edit ${program.name}`}
-                      >
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setDeleting(program)}
-                        aria-label={`Delete ${program.name}`}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  {hasRowActions ? (
+                    <TableCell className="px-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        {canUpdate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEdit(program)}
+                            aria-label={`Edit ${program.name}`}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setDeleting(program)}
+                            aria-label={`Delete ${program.name}`}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
