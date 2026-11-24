@@ -1,7 +1,12 @@
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import type { Permission } from '@zenith/shared';
+import type { AuthState } from '@/features/auth/AuthProvider';
+import type { AuthUser } from '@/features/auth/types';
+import { AuthContext } from '@/features/auth/useAuth';
 import MyProfilePage from './MyProfilePage';
 import EditProfilePage from './EditProfilePage';
 import { membersApi } from '@/features/members/api';
@@ -9,19 +14,51 @@ import { programsApi } from '@/features/programs/api';
 import type { Member } from '@/features/members/types';
 import type { Program } from '@/features/programs/types';
 
-vi.mock('@/features/auth/useAuth', () => ({
-  useAuth: () => ({
-    user: {
-      npm: '2606123456',
-      nama: 'Baruna Fandhika',
-      isWhitelisted: true,
-      isAdmin: false,
-    },
+function makeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
+  return {
+    nama: 'Baruna Fandhika',
+    npm: '2606123456',
+    isWhitelisted: true,
+    isSuperAdmin: false,
+    roles: [],
+    permissions: [],
+    ...overrides,
+  };
+}
+
+function makeAuthState(user: AuthUser): AuthState {
+  const hasPermission = (permission: Permission): boolean =>
+    Boolean(user.isWhitelisted && (user.isSuperAdmin || user.permissions.includes(permission)));
+
+  const hasAnyPermission = (permissions: readonly Permission[]): boolean => {
+    if (permissions.length === 0) return false;
+    return Boolean(
+      user.isWhitelisted &&
+        (user.isSuperAdmin || permissions.some((p) => user.permissions.includes(p))),
+    );
+  };
+
+  const hasAdminAccess = Boolean(
+    user.isWhitelisted && (user.isSuperAdmin || user.permissions.length > 0),
+  );
+
+  return {
+    user,
     loading: false,
+    error: null,
     login: vi.fn(),
-    logout: vi.fn(),
-  }),
-}));
+    logout: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+    setSessionUser: vi.fn(),
+    hasPermission,
+    hasAnyPermission,
+    hasAdminAccess,
+  };
+}
+
+function renderWithAuth(ui: ReactNode, user: AuthUser = makeAuthUser()) {
+  return render(<AuthContext.Provider value={makeAuthState(user)}>{ui}</AuthContext.Provider>);
+}
 
 const MEMBER_FIXTURE: Member = {
   npm: '2606123456',
@@ -41,7 +78,6 @@ const MEMBER_FIXTURE: Member = {
     url: '/api/v1/media/members/2606123456.webp',
     config: { x: 50, y: 50, zoom: 1, rotate: 0, aspect: '1:1' },
   },
-  role: 'user',
 };
 
 const PROGRAMS_FIXTURE: Program[] = [
@@ -69,7 +105,7 @@ describe('MyProfilePage and EditProfilePage', () => {
   });
 
   it('renders dedicated preview showcase card with static photo and clean Bahasa Indonesia copy', async () => {
-    render(
+    renderWithAuth(
       <MemoryRouter initialEntries={['/my-profile']}>
         <Routes>
           <Route path="/my-profile" element={<MyProfilePage />} />
@@ -98,7 +134,7 @@ describe('MyProfilePage and EditProfilePage', () => {
       data: { ...MEMBER_FIXTURE, nama_panggilan: 'Bar' },
     });
 
-    render(
+    renderWithAuth(
       <MemoryRouter initialEntries={['/my-profile/edit']}>
         <Routes>
           <Route path="/my-profile" element={<div>Halaman Profilku</div>} />
@@ -140,7 +176,7 @@ describe('MyProfilePage and EditProfilePage', () => {
       data: { ...MEMBER_FIXTURE, dateOfBirth: '2007-05-14' },
     });
 
-    render(
+    renderWithAuth(
       <MemoryRouter initialEntries={['/my-profile/edit']}>
         <Routes>
           <Route path="/my-profile" element={<div>Halaman Profilku</div>} />

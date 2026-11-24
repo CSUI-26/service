@@ -1,25 +1,67 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Permission } from '@zenith/shared';
+import type { AuthState } from '@/features/auth/AuthProvider';
+import type { AuthUser } from '@/features/auth/types';
+import { AuthContext } from '@/features/auth/useAuth';
 import MembersPage from './MembersPage';
+import { membersApi } from '@/features/members/api';
 import { programsApi } from '@/features/programs/api';
+import { rolesApi } from '@/features/roles/api';
 import type { Member } from '@/features/members/types';
 import type { Program } from '@/features/programs/types';
 import * as apiModule from '@/lib/api';
 
-vi.mock('@/features/auth/useAuth', () => ({
-  useAuth: () => ({
-    user: {
-      npm: '2606123456',
-      nama: 'Admin User',
-      isAdmin: true,
-      isWhitelisted: true,
-    },
+function makeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
+  return {
+    nama: 'Test Member',
+    npm: '2606123456',
+    isWhitelisted: true,
+    isSuperAdmin: false,
+    roles: [],
+    permissions: [],
+    ...overrides,
+  };
+}
+
+function makeAuthState(user: AuthUser): AuthState {
+  const hasPermission = (permission: Permission): boolean =>
+    Boolean(user.isWhitelisted && (user.isSuperAdmin || user.permissions.includes(permission)));
+
+  const hasAnyPermission = (permissions: readonly Permission[]): boolean => {
+    if (permissions.length === 0) return false;
+    return Boolean(
+      user.isWhitelisted &&
+        (user.isSuperAdmin || permissions.some((p) => user.permissions.includes(p))),
+    );
+  };
+
+  const hasAdminAccess = Boolean(
+    user.isWhitelisted && (user.isSuperAdmin || user.permissions.length > 0),
+  );
+
+  return {
+    user,
     loading: false,
+    error: null,
     login: vi.fn(),
-    logout: vi.fn(),
-  }),
-}));
+    logout: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+    setSessionUser: vi.fn(),
+    hasPermission,
+    hasAnyPermission,
+    hasAdminAccess,
+  };
+}
+
+function renderMembersPage(user: AuthUser) {
+  return render(
+    <AuthContext.Provider value={makeAuthState(user)}>
+      <MembersPage />
+    </AuthContext.Provider>,
+  );
+}
 
 const MEMBERS_FIXTURE: Member[] = [
   {
@@ -37,7 +79,6 @@ const MEMBERS_FIXTURE: Member[] = [
     niche: 'Frontend Developer, UI/UX',
     quotes: 'Keep building.',
     foto: { url: '/api/v1/media/members/2606123456.webp' },
-    role: 'user',
   },
 ];
 
@@ -84,7 +125,12 @@ describe('MembersPage', () => {
 
   it('renders member rows in a dense primitive table and opens edit dialog', async () => {
     const user = userEvent.setup();
-    render(<MembersPage />);
+    renderMembersPage(
+      makeAuthUser({
+        nama: 'Super Admin',
+        isSuperAdmin: true,
+      }),
+    );
 
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.getByText('2606123456')).toBeInTheDocument();
@@ -97,7 +143,12 @@ describe('MembersPage', () => {
   });
 
   it('passes anti-slop copy and button accessibility checks', async () => {
-    render(<MembersPage />);
+    renderMembersPage(
+      makeAuthUser({
+        nama: 'Super Admin',
+        isSuperAdmin: true,
+      }),
+    );
     await screen.findByRole('table');
 
     expect(document.body.textContent).not.toContain('—');
@@ -108,5 +159,92 @@ describe('MembersPage', () => {
         button.getAttribute('aria-label')?.trim() || button.textContent?.trim() || '';
       expect(accessibleText.length).toBeGreaterThan(0);
     }
+  });
+
+  it('hides Add member, Edit, Delete, Manage access, and Actions column for read-only user', async () => {
+    renderMembersPage(
+      makeAuthUser({
+        nama: 'Member PII Reader',
+        permissions: ['members:read_pii'],
+      }),
+    );
+
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.getByText('Baruna Fandhika')).toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Baruna Fandhika' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Baruna Fandhika' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+  });
+
+  it('shows only Manage access for members:assign_access and opens MemberAccessDialog', async () => {
+    const user = userEvent.setup();
+    const getAccessSpy = vi.spyOn(rolesApi, 'getMemberAccess').mockResolvedValue({
+      data: {
+        npm: '2606123456',
+        isSuperAdmin: false,
+        roleIds: [],
+        directPermissions: ['members:read_pii'],
+        effectivePermissions: ['members:read_pii'],
+      },
+    });
+    vi.spyOn(rolesApi, 'list').mockResolvedValue({ data: [] });
+
+    renderMembersPage(
+      makeAuthUser({
+        nama: 'Access Manager',
+        permissions: ['members:assign_access'],
+      }),
+    );
+
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+
+    const manageAccessBtn = screen.getByRole('button', { name: 'Manage access' });
+    expect(manageAccessBtn).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Baruna Fandhika' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Baruna Fandhika' })).not.toBeInTheDocument();
+
+    await user.click(manageAccessBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Manage member access')).toBeInTheDocument();
+    expect(within(dialog).getByText('Baruna Fandhika')).toBeInTheDocument();
+    expect(within(dialog).getByText('2606123456')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getAccessSpy).toHaveBeenCalledWith('2606123456');
+    });
+  });
+
+  it('shows Add member, Edit, and Delete controls for members:create + update + delete user', async () => {
+    const user = userEvent.setup();
+    const removeSpy = vi.spyOn(membersApi, 'remove').mockResolvedValue(undefined);
+
+    renderMembersPage(
+      makeAuthUser({
+        nama: 'Member CRUD Admin',
+        permissions: ['members:create', 'members:update', 'members:delete'],
+      }),
+    );
+
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+
+    expect(screen.getByRole('button', { name: /add member/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit Baruna Fandhika' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Baruna Fandhika' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage access' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Delete Baruna Fandhika' }));
+
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(within(confirmDialog).getByText('Delete member', { selector: 'h2' })).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Delete member' }));
+
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith('2606123456');
+    });
   });
 });
