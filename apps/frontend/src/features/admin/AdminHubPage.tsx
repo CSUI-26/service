@@ -12,7 +12,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { AdminStats } from '@zenith/shared';
+import type { AdminStats, Permission } from '@zenith/shared';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/patterns/EmptyState';
@@ -20,6 +20,7 @@ import { ListState } from '@/components/patterns/ListState';
 import { PageHeader } from '@/components/patterns/PageHeader';
 import { CardGridSkeleton } from '@/components/patterns/skeletons';
 import { adminStatsApi } from '@/features/admin/api';
+import { useAuth } from '@/features/auth/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 interface AdminModuleLink {
@@ -27,7 +28,8 @@ interface AdminModuleLink {
   title: string;
   description: string;
   icon: LucideIcon;
-  formatMetric: (stats: AdminStats) => string;
+  requiredAnyOf: readonly Permission[];
+  formatMetric: (stats: AdminStats) => string | null;
 }
 
 const ADMIN_MODULES: AdminModuleLink[] = [
@@ -36,55 +38,95 @@ const ADMIN_MODULES: AdminModuleLink[] = [
     title: 'Study Programs',
     description: 'Manage degree tracks, career paths, and course map links.',
     icon: GraduationCap,
-    formatMetric: (stats) => `${stats.programs} programs`,
+    requiredAnyOf: ['programs:create', 'programs:update', 'programs:delete'],
+    formatMetric: (stats) => (stats.programs !== undefined ? `${stats.programs} programs` : null),
   },
   {
     to: '/courses',
     title: 'Courses',
     description: 'Manage curriculum courses, SKS weights, and semester placement.',
     icon: BookOpen,
-    formatMetric: (stats) => `${stats.courses} courses`,
+    requiredAnyOf: ['courses:create', 'courses:update', 'courses:delete'],
+    formatMetric: (stats) => (stats.courses !== undefined ? `${stats.courses} courses` : null),
   },
   {
     to: '/members',
     title: 'Members',
     description: 'Manage cohort member records, roles, and optional birth dates.',
     icon: Users,
-    formatMetric: (stats) => `${stats.members} members`,
+    requiredAnyOf: [
+      'members:create',
+      'members:update',
+      'members:delete',
+      'members:read_pii',
+      'members:assign_access',
+    ],
+    formatMetric: (stats) => (stats.members !== undefined ? `${stats.members} members` : null),
   },
   {
     to: '/achievements',
     title: 'Achievements',
     description: 'Manage featured showcase awards and yearly achievement records.',
     icon: Trophy,
-    formatMetric: (stats) => `${stats.achievements} awards`,
+    requiredAnyOf: ['achievements:create', 'achievements:update', 'achievements:delete'],
+    formatMetric: (stats) =>
+      stats.achievements !== undefined ? `${stats.achievements} awards` : null,
   },
   {
     to: '/gallery',
     title: 'Gallery',
     description: 'Manage cohort photos, hero visuals, and highlight images.',
     icon: Images,
-    formatMetric: (stats) => `${stats.galleryItems} items`,
+    requiredAnyOf: ['gallery:create', 'gallery:update', 'gallery:delete'],
+    formatMetric: (stats) =>
+      stats.galleryItems !== undefined ? `${stats.galleryItems} items` : null,
   },
   {
     to: '/activities',
     title: 'Activities',
     description: 'Manage cohort events, schedules, and activity recaps.',
     icon: Calendar,
-    formatMetric: (stats) => `${stats.activities} activities`,
+    requiredAnyOf: ['activities:create', 'activities:update', 'activities:delete'],
+    formatMetric: (stats) =>
+      stats.activities !== undefined ? `${stats.activities} activities` : null,
   },
   {
     to: '/admin/requests',
     title: 'Requests & Feedback',
     description: 'Triage member content submissions, feedback, and help threads.',
     icon: Inbox,
-    formatMetric: (stats) =>
-      `${stats.openContentRequests} open content, ${stats.openFeedbackThreads} open feedback`,
+    requiredAnyOf: [
+      'content_requests:read_all',
+      'content_requests:manage',
+      'feedback:read_all',
+      'feedback:manage',
+    ],
+    formatMetric: (stats) => {
+      const parts: string[] = [];
+      if (stats.openContentRequests !== undefined) {
+        parts.push(`${stats.openContentRequests} open content`);
+      }
+      if (stats.openFeedbackThreads !== undefined) {
+        parts.push(`${stats.openFeedbackThreads} open feedback`);
+      }
+      return parts.length > 0 ? parts.join(', ') : null;
+    },
+  },
+  {
+    to: '/admin/roles',
+    title: 'Roles & Access',
+    description: 'Build custom roles, assign permissions, and review RBAC audit logs.',
+    icon: ShieldCheck,
+    requiredAnyOf: ['roles:read'],
+    formatMetric: () => null,
   },
 ];
 
 export default function AdminHubPage() {
   useDocumentTitle('Admin Hub');
+
+  const { hasAnyPermission } = useAuth();
+  const visibleModules = ADMIN_MODULES.filter((mod) => hasAnyPermission(mod.requiredAnyOf));
 
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -125,21 +167,26 @@ export default function AdminHubPage() {
       <ListState
         loading={loading}
         error={error}
-        isEmpty={!stats}
+        isEmpty={!stats || visibleModules.length === 0}
         onRetry={() => setReloadNonce((n) => n + 1)}
-        skeleton={<CardGridSkeleton count={7} />}
+        skeleton={<CardGridSkeleton count={visibleModules.length || 1} />}
         empty={
           <EmptyState
             icon={ShieldCheck}
-            title="Admin metrics unavailable"
-            description="Summary counts could not be loaded right now."
+            title={!stats ? 'Admin metrics unavailable' : 'No admin modules available'}
+            description={
+              !stats
+                ? 'Summary counts could not be loaded right now.'
+                : 'Your account does not have access to any management modules.'
+            }
           />
         }
       >
         {stats ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {ADMIN_MODULES.map((mod) => {
+            {visibleModules.map((mod) => {
               const Icon = mod.icon;
+              const metric = mod.formatMetric(stats);
               return (
                 <Link
                   key={mod.to}
@@ -152,9 +199,11 @@ export default function AdminHubPage() {
                         <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
                           <Icon className="size-4" aria-hidden="true" />
                         </div>
-                        <Badge variant="secondary" className="font-mono text-xs tabular-nums">
-                          {mod.formatMetric(stats)}
-                        </Badge>
+                        {metric !== null ? (
+                          <Badge variant="secondary" className="font-mono text-xs tabular-nums">
+                            {metric}
+                          </Badge>
+                        ) : null}
                       </div>
                       <CardTitle className="flex items-center justify-between gap-2 text-base font-bold">
                         <span>{mod.title}</span>
