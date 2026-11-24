@@ -367,7 +367,9 @@ function ThreadConversationDialogInner(props: ThreadConversationDialogProps) {
 
   const canReply =
     Boolean(thread) &&
-    (isAdmin || thread!.status === 'open' || thread!.status === 'in_progress');
+    (isAdmin ||
+      (thread!.authorNpm === currentUserNpm &&
+        (thread!.status === 'open' || thread!.status === 'in_progress')));
   const canAuthorModifyThread =
     Boolean(thread) && (isAdmin || thread!.authorNpm === currentUserNpm);
 
@@ -452,68 +454,71 @@ function ThreadConversationDialogInner(props: ThreadConversationDialogProps) {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canAuthorModifyThread ? (
-                        <>
+                  {canAuthorModifyThread || isAdmin ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canAuthorModifyThread ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={triggerEditThread}
+                              disabled={updatingThread}
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              <span>{isMember ? 'Ubah Thread' : 'Edit'}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDeletingThreadConfirm(true)}
+                              disabled={updatingThread}
+                            >
+                              <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
+                              <span>{isMember ? 'Hapus' : 'Delete'}</span>
+                            </Button>
+                          </>
+                        ) : null}
+                        {!isAdmin &&
+                        thread.authorNpm === currentUserNpm &&
+                        (thread.status === 'open' || thread.status === 'in_progress') ? (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="secondary"
                             size="sm"
-                            onClick={triggerEditThread}
+                            onClick={() => handleStatusChange('closed')}
                             disabled={updatingThread}
                           >
-                            <Pencil className="size-3.5" aria-hidden="true" />
-                            <span>{isMember ? 'Ubah Thread' : 'Edit'}</span>
+                            <Lock className="size-3.5" aria-hidden="true" />
+                            <span>{isMember ? 'Tutup Thread' : 'Close Thread'}</span>
                           </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setDeletingThreadConfirm(true)}
+                        ) : null}
+                      </div>
+
+                      {isAdmin ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground">Status:</span>
+                          <Select
+                            value={thread.status}
+                            onValueChange={(value) => handleStatusChange(value as RequestStatus)}
                             disabled={updatingThread}
                           >
-                            <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
-                            <span>{isMember ? 'Hapus' : 'Delete'}</span>
-                          </Button>
-                        </>
-                      ) : null}
-                      {!isAdmin &&
-                      (thread.status === 'open' || thread.status === 'in_progress') ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleStatusChange('closed')}
-                          disabled={updatingThread}
-                        >
-                          <Lock className="size-3.5" aria-hidden="true" />
-                          <span>{isMember ? 'Tutup Thread' : 'Close Thread'}</span>
-                        </Button>
+                            <SelectTrigger className="h-8 w-36" aria-label="Thread status">
+                              <SelectValue>{statusLabels[thread.status]}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="open">{statusLabels.open}</SelectItem>
+                              <SelectItem value="in_progress">{statusLabels.in_progress}</SelectItem>
+                              <SelectItem value="resolved">{statusLabels.resolved}</SelectItem>
+                              <SelectItem value="closed">{statusLabels.closed}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                       ) : null}
                     </div>
-
-                    {isAdmin ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">Status:</span>
-                        <Select
-                          value={thread.status}
-                          onValueChange={(value) => handleStatusChange(value as RequestStatus)}
-                          disabled={updatingThread}
-                        >
-                          <SelectTrigger className="h-8 w-36" aria-label="Thread status">
-                            <SelectValue>{statusLabels[thread.status]}</SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="open">{statusLabels.open}</SelectItem>
-                            <SelectItem value="in_progress">{statusLabels.in_progress}</SelectItem>
-                            <SelectItem value="resolved">{statusLabels.resolved}</SelectItem>
-                            <SelectItem value="closed">{statusLabels.closed}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    ) : null}
-                  </div>
+                  ) : null}
                 </div>
 
                 <div className="space-y-3">
@@ -720,9 +725,13 @@ function ThreadConversationDialogInner(props: ThreadConversationDialogProps) {
                 </form>
               ) : (
                 <p className="rounded-lg border border-border bg-muted/40 p-3 text-center text-xs text-muted-foreground">
-                  {isMember
-                    ? 'Thread ini sudah selesai atau ditutup. Kamu tetap bisa mengubah atau menghapus pesanmu.'
-                    : 'Thread is closed.'}
+                  {thread.status === 'resolved' || thread.status === 'closed'
+                    ? isMember
+                      ? 'Thread ini sudah selesai atau ditutup. Kamu tetap bisa mengubah atau menghapus pesanmu.'
+                      : 'Thread is closed.'
+                    : isMember
+                      ? 'Hanya pembuat thread atau admin yang dapat membalas thread ini.'
+                      : 'Read-only access. Only thread managers or the author can reply.'}
                 </p>
               )}
             </div>

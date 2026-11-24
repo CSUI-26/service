@@ -298,6 +298,11 @@ describe('ContentRequestsPage, FeedbackPage & AdminRequestsPage', () => {
         expect.objectContaining({ method: 'POST' }),
       );
     });
+
+    expect(await screen.findByText('Sedang kami periksa.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tutup Thread' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kirim Balasan' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Tulis balasan')).toBeInTheDocument();
   });
 
   it('renders two-tab AdminRequestsPage calling /content-requests and /feedback', async () => {
@@ -393,6 +398,9 @@ describe('ContentRequestsPage, FeedbackPage & AdminRequestsPage', () => {
     expect(screen.queryByRole('combobox', { name: 'Thread status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close Thread' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send Reply' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Write a reply')).not.toBeInTheDocument();
   });
 
   it('shows Content Requests moderation controls for content_requests:read_all + content_requests:manage without Feedback tab', async () => {
@@ -484,6 +492,9 @@ describe('ContentRequestsPage, FeedbackPage & AdminRequestsPage', () => {
     expect(screen.queryByRole('combobox', { name: 'Thread status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close Thread' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send Reply' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Write a reply')).not.toBeInTheDocument();
   });
 
   it('shows Feedback moderation controls for feedback:read_all + feedback:manage without Content Requests tab', async () => {
