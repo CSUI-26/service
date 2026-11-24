@@ -17,6 +17,7 @@ import { contentRequestRoutes } from './routes/contentRequests.js';
 import { feedbackRoutes } from './routes/feedback.js';
 import { adminStatsRoutes } from './routes/adminStats.js';
 import { uploadRoutes } from './routes/upload.js';
+import { roleRoutes } from './routes/roles.js';
 
 export function createApp() {
   const fastify = Fastify({ logger: false });
@@ -75,6 +76,7 @@ export function createApp() {
   fastify.register(feedbackRoutes);
   fastify.register(adminStatsRoutes);
   fastify.register(uploadRoutes);
+  fastify.register(roleRoutes);
   fastify.register(authRoutes);
 
   return fastify;
