@@ -22,7 +22,7 @@ service/
 ├── docker-compose.yml        # Production stack (gateway, backend, frontend, postgres, seaweedfs)
 ├── compose.dev.yml           # Local dev backing services
 ├── packages/
-│   ├── shared/               # @zenith/shared: Zod schemas, DTO types, API envelopes
+│   ├── shared/               # @zenith/shared: Zod schemas, RBAC permission catalog & DTO types, API envelopes
 │   └── sso-ui/               # @zenith/sso-ui: CAS 2.0 client, orgMapper & org_code_details.json
 ├── apps/
 │   ├── backend/              # @zenith/backend: Fastify v5 + Drizzle ORM + PostgreSQL 16
@@ -37,10 +37,10 @@ service/
 │   │       │   ├── migrate.ts    # Programmatic Drizzle migration runner
 │   │       │   ├── schema.ts     # PostgreSQL schema & relations
 │   │       │   ├── repository.ts # Barrel re-exporting domain repositories
-│   │       │   ├── repositories/ # programs.ts, courses.ts, members.ts, achievements.ts, gallery.ts, activities.ts, contentRequests.ts, feedback.ts, adminStats.ts
+│   │       │   ├── repositories/ # programs.ts, courses.ts, members.ts, achievements.ts, gallery.ts, activities.ts, contentRequests.ts, feedback.ts, adminStats.ts, rbac.ts
 │   │       │   └── seed.ts       # Initial DB & S3 media seeder
 │   │       ├── middleware/   # JWT, whitelist, RBAC, PII serialization, auth TTL cache
-│   │       ├── routes/       # auth.ts, programs.ts, courses.ts, members.ts, achievements.ts, gallery.ts, activities.ts, contentRequests.ts, feedback.ts, adminStats.ts, upload.ts
+│   │       ├── routes/       # auth.ts, programs.ts, courses.ts, members.ts, achievements.ts, gallery.ts, activities.ts, contentRequests.ts, feedback.ts, adminStats.ts, roles.ts, upload.ts
 │   │       ├── schemas/      # Re-exports @zenith/shared
 │   │       ├── services/     # S3 storage service (SeaweedFS / AWS S3 / local fallback)
 │   │       └── __tests__/    # Vitest DB schema & API integration tests
@@ -50,7 +50,7 @@ service/
 │           ├── index.css     # Semantic CSS tokens, Inter & JetBrains Mono
 │           ├── app/          # Router, providers, navigation, fallback pages
 │           ├── components/   # layout/, patterns/, ui/ (shadcn/ui)
-│           ├── features/     # auth/, admin/, programs/, courses/, members/, achievements/, gallery/, activities/, content-requests/, feedback/, requests/
+│           ├── features/     # auth/, admin/, programs/, courses/, members/, achievements/, gallery/, activities/, content-requests/, feedback/, requests/, roles/
 │           ├── hooks/        # Shared React hooks
 │           └── lib/          # API client & utils
 │   └── website/              # READ-ONLY REFERENCE: Astro landing page submodule (CSUI-26/website) — DO NOT MODIFY
@@ -61,11 +61,12 @@ service/
 
 ## Auth & Security Boundaries
 
-- **Session-Aware Member Reads:** `GET /api/v1/members` and `GET /api/v1/members/:npm` use `optionalAuth()` (with 30s TTL lookup cache) + `serializeMemberForViewer()`. Unauthenticated or non-whitelisted callers receive public profile fields only (`email`, `role`, and `dateOfBirth` stripped). Peer whitelisted non-admins also have `dateOfBirth` stripped; self and admins receive `dateOfBirth`.
-- **Self-Profile Edits:** `PUT /api/v1/members/me` requires `blockUnauthorized()` + `requireWhitelisted()` (live DB lookup), parses body with `MemberUpdateSchema.omit({ role: true })` (allows `email`, `programId`/`major`, `dateOfBirth`, and profile fields; locks `npm` and `role`), returns `409 Conflict` on duplicate `email`, and invalidates auth cache.
-- **Admin Mutations:** Program, course, achievement, gallery, activity, and member `POST`/`PUT`/`DELETE` routes plus `PUT /api/v1/members/:npm/role` and `GET /api/v1/admin/stats` require `blockUnauthorized()` + `adminOnly()`. Admin status comes from `members.role` in PostgreSQL or immutable `ADMIN_NPM_LIST`.
+- **Identity-Only JWT & Live Permission Resolution:** Signed JWTs carry SSO identity fields only (`username`, `nama`, `npm`, `nip`, `kd_org`, `email`, `org`). `blockUnauthorized()` always resolves `isWhitelisted`, `isSuperAdmin`, `roles`, and effective `permissions` live from PostgreSQL (`useCache = false`), while `optionalAuth()` uses the 30s `memberAuthCache` when `!isVercelRuntime()`. `invalidateMemberAuthCache()` evicts stale entries immediately on role, member-access, and member mutations. Whitelisted NPMs in `ADMIN_NPM_LIST` have `isSuperAdmin: true` and implicitly receive all 29 canonical permissions.
+- **Session-Aware Member Reads:** `GET /api/v1/members` and `GET /api/v1/members/:npm` use `optionalAuth()` + `serializeMemberForViewer()`. Unauthenticated or non-whitelisted callers receive public profile fields only (`email` and `dateOfBirth` stripped). Peer whitelisted callers without `members:read_pii` also have `dateOfBirth` stripped; self and callers holding `members:read_pii` receive `dateOfBirth`.
+- **Self-Profile Edits:** `PUT /api/v1/members/me` requires `blockUnauthorized()` + `requireWhitelisted()`, parses body with `MemberUpdateSchema` (allows `email`, `programId`/`major`, `dateOfBirth`, and profile fields; locks `npm` at validation boundary), returns `409 Conflict` on duplicate `email`, and invalidates `memberAuthCache`.
+- **Granular RBAC & Anti-Escalation:** Protected routes enforce `requirePermission()` / `requireAnyPermission()` across the 29 canonical `resource:action` keys in `packages/shared/src/rbac.ts`. `apps/backend/src/routes/roles.ts` enforces strict-subset anti-escalation for non-Super Admins on role and member-access mutations, blocks self-access edits for non-Super Admins, protects `ADMIN_NPM_LIST` Super Admin targets (`members:assign_access`, `members:update`, `members:delete`), guards in-use role deletion with `409` unless `?force=true`, and logs role/access changes atomically to `rbac_audit_logs`. `GET /api/v1/admin/stats` scopes returned domain counts to the caller's permissions.
 - **Cookie Security:** `token` cookie sets `httpOnly: true`, `sameSite: 'lax'`, and `secure: true` when `NODE_ENV=production`.
-- **Frontend Route Guards (`apps/frontend/src/app/router.tsx`):** `/login`, `/auth/callback`, `/access-denied` are public; `/` redirects to `/my-profile` inside `ProtectedRoute`; `/my-profile`, `/my-profile/edit`, `/content-requests`, and `/feedback` are accessible to all whitelisted members; `/admin`, `/programs`, `/courses`, `/members`, `/achievements`, `/gallery`, `/activities`, and `/admin/requests` require `AdminRoute`.
+- **Frontend Route Guards (`apps/frontend/src/app/router.tsx`):** `/login`, `/auth/callback`, `/access-denied` are public; `/` redirects to `/my-profile` inside `ProtectedRoute`; `/my-profile`, `/my-profile/edit`, `/content-requests`, and `/feedback` are accessible to all whitelisted members; `/admin` (`hasAdminAccess`), `/programs`, `/courses`, `/members`, `/achievements`, `/gallery`, `/activities`, `/admin/requests`, and `/admin/roles` (`roles:read`) are guarded by `PermissionRoute`.
 
 ## Database & Repository Conventions
 
