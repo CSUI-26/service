@@ -1,5 +1,20 @@
 const BASE = '/api/v1';
 
+/**
+ * HTTP error thrown by `api()` when a response has a non-2xx status code.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
 export async function api<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const headers = new Headers(opts.headers);
   if (opts.body && !(opts.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -15,13 +30,15 @@ export async function api<T>(path: string, opts: RequestInit = {}): Promise<T> {
 
   if (!res.ok) {
     let message = res.statusText;
+    let body: unknown;
     try {
-      const body = (await res.json()) as { error?: string };
-      message = body.error ?? message;
+      const parsed = (await res.json()) as { error?: string };
+      body = parsed;
+      message = parsed.error ?? message;
     } catch {
       // Response body is not JSON; keep the status text.
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status, body);
   }
 
   if (res.status === 204) return undefined as T;

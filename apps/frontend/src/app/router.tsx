@@ -17,6 +17,7 @@ const AchievementsPage = lazy(() => import('@/features/achievements/Achievements
 const GalleryPage = lazy(() => import('@/features/gallery/GalleryPage'));
 const ActivitiesPage = lazy(() => import('@/features/activities/ActivitiesPage'));
 const AdminRequestsPage = lazy(() => import('@/features/requests/AdminRequestsPage'));
+const RolesPage = lazy(() => import('@/features/roles/RolesPage'));
 const ContentRequestsPage = lazy(() => import('@/features/content-requests/ContentRequestsPage'));
 const FeedbackPage = lazy(() => import('@/features/feedback/FeedbackPage'));
 const MyProfilePage = lazy(() => import('@/features/members/MyProfilePage'));
@@ -108,6 +109,14 @@ export function AppRoutes() {
                   ]}
                 >
                   <AdminRequestsPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="admin/roles"
+              element={
+                <PermissionRoute anyOf={['roles:read']}>
+                  <RolesPage />
                 </PermissionRoute>
               }
             />
