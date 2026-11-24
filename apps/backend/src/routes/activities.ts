@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminOnly, blockUnauthorized } from '../middleware/auth.js';
+import { blockUnauthorized, requirePermission } from '../middleware/auth.js';
 import * as repo from '../db/repository.js';
 import { ActivityCreateSchema, ActivityUpdateSchema } from '../schemas/index.js';
 import { parsePaging } from './courses.js';
@@ -63,7 +63,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/api/v1/activities',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    { preHandler: [blockUnauthorized(), requirePermission('activities:create')] },
     async (req, reply) => {
       const body = ActivityCreateSchema.parse(req.body);
       const existing = await repo.getActivityById(body.id);
@@ -75,7 +75,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
 
   fastify.put(
     '/api/v1/activities/:id',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    { preHandler: [blockUnauthorized(), requirePermission('activities:update')] },
     async (req, reply) => {
       const { id } = req.params as { id: string };
       const body = ActivityUpdateSchema.parse(req.body);
@@ -87,7 +87,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
 
   fastify.delete(
     '/api/v1/activities/:id',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    { preHandler: [blockUnauthorized(), requirePermission('activities:delete')] },
     async (req, reply) => {
       const { id } = req.params as { id: string };
       const deleted = await repo.deleteActivity(id);

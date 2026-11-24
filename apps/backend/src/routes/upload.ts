@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import multipart from '@fastify/multipart';
-import { adminOnly, blockUnauthorized, requireWhitelisted } from '../middleware/auth.js';
+import {
+  blockUnauthorized,
+  hasAnyPermission,
+  requireAnyPermission,
+  requireWhitelisted,
+} from '../middleware/auth.js';
 import { parseImageHeader } from '../lib/image.js';
 import { getObject, putObject } from '../services/storage.js';
 
@@ -53,7 +58,10 @@ export async function uploadRoutes(fastify: FastifyInstance) {
       const callerNpm = req.user?.npm;
       const targetNpm = npm ? npm.trim() : callerNpm;
 
-      if (!req.user?.isAdmin && targetNpm !== callerNpm) {
+      if (
+        targetNpm !== callerNpm &&
+        !hasAnyPermission(req.user, ['members:create', 'members:update'])
+      ) {
         return reply.code(403).send({ error: 'Forbidden: cannot upload avatar for another member' });
       }
       if (!targetNpm || !/^\d{10}$/.test(targetNpm)) {
@@ -76,7 +84,12 @@ function sanitizeUploadSlug(rawId: string | undefined, fallback: string): string
 
   fastify.post(
     '/api/v1/upload/achievement',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    {
+      preHandler: [
+        blockUnauthorized(),
+        requireAnyPermission(['achievements:create', 'achievements:update']),
+      ],
+    },
     async (req, reply) => {
       const { id, slug } = req.query as { id?: string; slug?: string };
       const safeId = sanitizeUploadSlug(id || slug, 'banner');
@@ -87,7 +100,12 @@ function sanitizeUploadSlug(rawId: string | undefined, fallback: string): string
 
   fastify.post(
     '/api/v1/upload/gallery',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    {
+      preHandler: [
+        blockUnauthorized(),
+        requireAnyPermission(['gallery:create', 'gallery:update']),
+      ],
+    },
     async (req, reply) => {
       const { id } = req.query as { id?: string };
       const safeId = sanitizeUploadSlug(id, 'gallery');
@@ -98,7 +116,12 @@ function sanitizeUploadSlug(rawId: string | undefined, fallback: string): string
 
   fastify.post(
     '/api/v1/upload/activity',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    {
+      preHandler: [
+        blockUnauthorized(),
+        requireAnyPermission(['activities:create', 'activities:update']),
+      ],
+    },
     async (req, reply) => {
       const { id } = req.query as { id?: string };
       const safeId = sanitizeUploadSlug(id, 'activity');
