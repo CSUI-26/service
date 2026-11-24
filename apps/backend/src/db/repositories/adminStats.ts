@@ -12,41 +12,58 @@ import {
   programs,
 } from '../schema.js';
 
-export async function getAdminStats(): Promise<AdminStats> {
-  const [
-    programsRows,
-    coursesRows,
-    membersRows,
-    achievementsRows,
-    galleryRows,
-    activitiesRows,
-    openContentRows,
-    openFeedbackRows,
-  ] = await Promise.all([
-    db.select({ total: sql<number>`count(*)::int` }).from(programs),
-    db.select({ total: sql<number>`count(*)::int` }).from(courses),
-    db.select({ total: sql<number>`count(*)::int` }).from(members),
-    db.select({ total: sql<number>`count(*)::int` }).from(achievements),
-    db.select({ total: sql<number>`count(*)::int` }).from(galleryItems),
-    db.select({ total: sql<number>`count(*)::int` }).from(activities),
+type AdminStatDomain = keyof AdminStats;
+
+const ADMIN_STAT_QUERY_MAP: Record<AdminStatDomain, () => PromiseLike<{ total: number }[]>> = {
+  programs: () => db.select({ total: sql<number>`count(*)::int` }).from(programs),
+  courses: () => db.select({ total: sql<number>`count(*)::int` }).from(courses),
+  members: () => db.select({ total: sql<number>`count(*)::int` }).from(members),
+  achievements: () => db.select({ total: sql<number>`count(*)::int` }).from(achievements),
+  galleryItems: () => db.select({ total: sql<number>`count(*)::int` }).from(galleryItems),
+  activities: () => db.select({ total: sql<number>`count(*)::int` }).from(activities),
+  openContentRequests: () =>
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(contentRequests)
       .where(inArray(contentRequests.status, ['open', 'in_progress'])),
+  openFeedbackThreads: () =>
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(feedbackThreads)
       .where(inArray(feedbackThreads.status, ['open', 'in_progress'])),
-  ]);
+};
 
-  return {
-    programs: Number(programsRows[0]?.total ?? 0),
-    courses: Number(coursesRows[0]?.total ?? 0),
-    members: Number(membersRows[0]?.total ?? 0),
-    achievements: Number(achievementsRows[0]?.total ?? 0),
-    galleryItems: Number(galleryRows[0]?.total ?? 0),
-    activities: Number(activitiesRows[0]?.total ?? 0),
-    openContentRequests: Number(openContentRows[0]?.total ?? 0),
-    openFeedbackThreads: Number(openFeedbackRows[0]?.total ?? 0),
-  };
+const ALL_ADMIN_STAT_DOMAINS = Object.keys(ADMIN_STAT_QUERY_MAP) as AdminStatDomain[];
+
+/**
+ * Fetches admin dashboard `COUNT(*)` statistics scoped to `allowedDomains`.
+ * When `allowedDomains` is omitted, all 8 domains are queried; when empty, `{}` is returned.
+ */
+export async function getScopedAdminStats(
+  allowedDomains?: ReadonlySet<AdminStatDomain>,
+): Promise<AdminStats> {
+  const domainsToQuery = allowedDomains
+    ? ALL_ADMIN_STAT_DOMAINS.filter((domain) => allowedDomains.has(domain))
+    : ALL_ADMIN_STAT_DOMAINS;
+
+  if (domainsToQuery.length === 0) {
+    return {};
+  }
+
+  const results = await Promise.all(
+    domainsToQuery.map(async (domain) => [domain, await ADMIN_STAT_QUERY_MAP[domain]()] as const),
+  );
+
+  const stats: AdminStats = {};
+  for (const [domain, rows] of results) {
+    stats[domain] = Number(rows[0]?.total ?? 0);
+  }
+  return stats;
+}
+
+/**
+ * Fetches admin dashboard statistics, optionally scoped to `domains`.
+ */
+export async function getAdminStats(domains?: ReadonlySet<AdminStatDomain>): Promise<AdminStats> {
+  return getScopedAdminStats(domains);
 }
