@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Permission } from '@zenith/shared';
 import { api } from '@/lib/api';
 import { AuthContext } from '@/features/auth/useAuth';
 import type { AuthUser } from '@/features/auth/types';
@@ -11,6 +12,9 @@ export interface AuthState {
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setSessionUser: (nextUser: AuthUser | null) => void;
+  hasPermission: (permission: Permission) => boolean;
+  hasAnyPermission: (permissions: readonly Permission[]) => boolean;
+  hasAdminAccess: boolean;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -86,9 +90,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const hasPermission = useCallback(
+    (permission: Permission): boolean =>
+      Boolean(
+        user?.isWhitelisted &&
+          (user.isSuperAdmin || user.permissions?.includes(permission)),
+      ),
+    [user],
+  );
+
+  const hasAnyPermission = useCallback(
+    (permissions: readonly Permission[]): boolean => {
+      if (permissions.length === 0) return false;
+      return Boolean(
+        user?.isWhitelisted &&
+          (user.isSuperAdmin ||
+            permissions.some((permission) => user.permissions?.includes(permission))),
+      );
+    },
+    [user],
+  );
+
+  const hasAdminAccess = useMemo(
+    () =>
+      Boolean(
+        user?.isWhitelisted &&
+          (user.isSuperAdmin || (user.permissions?.length ?? 0) > 0),
+      ),
+    [user],
+  );
+
   const value = useMemo<AuthState>(
-    () => ({ user, loading, error, login, logout, refresh, setSessionUser }),
-    [user, loading, error, login, logout, refresh, setSessionUser],
+    () => ({
+      user,
+      loading,
+      error,
+      login,
+      logout,
+      refresh,
+      setSessionUser,
+      hasPermission,
+      hasAnyPermission,
+      hasAdminAccess,
+    }),
+    [
+      user,
+      loading,
+      error,
+      login,
+      logout,
+      refresh,
+      setSessionUser,
+      hasPermission,
+      hasAnyPermission,
+      hasAdminAccess,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

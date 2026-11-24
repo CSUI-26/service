@@ -21,6 +21,8 @@ const MEMBER_USER: AuthUser = {
   isAdmin: false,
   isWhitelisted: true,
   isSuperAdmin: false,
+  roles: [],
+  permissions: [],
 };
 
 const ADMIN_USER: AuthUser = {
@@ -30,6 +32,13 @@ const ADMIN_USER: AuthUser = {
   isAdmin: true,
   isWhitelisted: true,
   isSuperAdmin: false,
+  roles: [{ id: 'role-admin', slug: 'admin', name: 'Admin' }],
+  permissions: [
+    'content_requests:read_all',
+    'content_requests:manage',
+    'feedback:read_all',
+    'feedback:manage',
+  ],
 };
 
 const CONTENT_SUMMARY: ContentRequestSummary = {
@@ -110,6 +119,17 @@ function renderWithAuth(ui: React.ReactElement, user: AuthUser) {
         logout: vi.fn().mockResolvedValue(undefined),
         refresh: vi.fn().mockResolvedValue(undefined),
         setSessionUser: vi.fn(),
+        hasPermission: (permission) =>
+          Boolean(user.isWhitelisted && (user.isSuperAdmin || user.permissions.includes(permission))),
+        hasAnyPermission: (permissions) =>
+          permissions.length > 0 &&
+          Boolean(
+            user.isWhitelisted &&
+              (user.isSuperAdmin || permissions.some((p) => user.permissions.includes(p))),
+          ),
+        hasAdminAccess: Boolean(
+          user.isWhitelisted && (user.isSuperAdmin || user.permissions.length > 0),
+        ),
       }}
     >
       {ui}
