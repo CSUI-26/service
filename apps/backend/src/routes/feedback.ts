@@ -1,5 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { blockUnauthorized, requireWhitelisted } from '../middleware/auth.js';
+import {
+  blockUnauthorized,
+  hasAnyPermission,
+  hasPermission,
+  requireWhitelisted,
+} from '../middleware/auth.js';
 import * as repo from '../db/repository.js';
 import {
   FeedbackCategorySchema,
@@ -41,7 +46,8 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
         ? RequestStatusSchema.safeParse(query.status)
         : null;
 
-    const forceMine = !req.user?.isAdmin || query.scope === 'mine';
+    const canReadAll = hasAnyPermission(req.user, ['feedback:read_all', 'feedback:manage']);
+    const forceMine = !canReadAll || query.scope === 'mine';
 
     return repo.getFeedbackThreads({
       authorNpm: forceMine ? req.user!.npm! : undefined,
@@ -68,7 +74,8 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
     const thread = await repo.getFeedbackThreadById(id);
     if (!thread) return reply.code(404).send({ error: 'Feedback thread not found' });
 
-    if (!req.user?.isAdmin && thread.authorNpm !== req.user?.npm) {
+    const canReadAll = hasAnyPermission(req.user, ['feedback:read_all', 'feedback:manage']);
+    if (!canReadAll && thread.authorNpm !== req.user?.npm) {
       return reply.code(403).send({ error: 'Forbidden: thread belongs to another member' });
     }
 
@@ -83,12 +90,13 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
     const thread = await repo.getFeedbackThreadById(id);
     if (!thread) return reply.code(404).send({ error: 'Feedback thread not found' });
 
-    if (!req.user?.isAdmin && thread.authorNpm !== req.user?.npm) {
+    const canManage = hasPermission(req.user, 'feedback:manage');
+    if (!canManage && thread.authorNpm !== req.user?.npm) {
       return reply.code(403).send({ error: 'Forbidden: thread belongs to another member' });
     }
 
     const body = FeedbackThreadUpdateSchema.parse(req.body);
-    if (!req.user?.isAdmin && body.status !== undefined && body.status !== 'closed') {
+    if (!canManage && body.status !== undefined && body.status !== 'closed') {
       return reply.code(403).send({ error: 'Forbidden: members can only close their own threads' });
     }
 
@@ -105,7 +113,8 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
     const thread = await repo.getFeedbackThreadById(id);
     if (!thread) return reply.code(404).send({ error: 'Feedback thread not found' });
 
-    if (!req.user?.isAdmin && thread.authorNpm !== req.user?.npm) {
+    const canManage = hasPermission(req.user, 'feedback:manage');
+    if (!canManage && thread.authorNpm !== req.user?.npm) {
       return reply.code(403).send({ error: 'Forbidden: thread belongs to another member' });
     }
 
@@ -121,16 +130,17 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
     const thread = await repo.getFeedbackThreadById(id);
     if (!thread) return reply.code(404).send({ error: 'Feedback thread not found' });
 
-    if (!req.user?.isAdmin && thread.authorNpm !== req.user?.npm) {
+    const canManage = hasPermission(req.user, 'feedback:manage');
+    if (!canManage && thread.authorNpm !== req.user?.npm) {
       return reply.code(403).send({ error: 'Forbidden: thread belongs to another member' });
     }
 
-    if (!req.user?.isAdmin && (thread.status === 'resolved' || thread.status === 'closed')) {
+    if (!canManage && (thread.status === 'resolved' || thread.status === 'closed')) {
       return reply.code(400).send({ error: 'Thread is closed for new replies' });
     }
 
     const body = FeedbackMessageCreateSchema.parse(req.body);
-    const authorRole = req.user?.isAdmin ? 'admin' : 'user';
+    const authorRole = canManage ? 'admin' : 'user';
     const created = await repo.createFeedbackMessage(id, req.user!.npm!, authorRole, body);
     return reply.code(201).send({ data: created });
   });
@@ -155,7 +165,8 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
         return reply.code(404).send({ error: 'Message not found' });
       }
 
-      if (!req.user?.isAdmin && message.authorNpm !== req.user?.npm) {
+      const canManage = hasPermission(req.user, 'feedback:manage');
+      if (!canManage && message.authorNpm !== req.user?.npm) {
         return reply.code(403).send({ error: 'Forbidden: cannot edit another member message' });
       }
 
@@ -186,7 +197,8 @@ export async function feedbackRoutes(fastify: FastifyInstance) {
         return reply.code(404).send({ error: 'Message not found' });
       }
 
-      if (!req.user?.isAdmin && message.authorNpm !== req.user?.npm) {
+      const canManage = hasPermission(req.user, 'feedback:manage');
+      if (!canManage && message.authorNpm !== req.user?.npm) {
         return reply.code(403).send({ error: 'Forbidden: cannot delete another member message' });
       }
 
