@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminOnly, blockUnauthorized } from '../middleware/auth.js';
+import { blockUnauthorized, requirePermission } from '../middleware/auth.js';
 import * as repo from '../db/repository.js';
 import {
   GalleryCategorySchema,
@@ -74,7 +74,7 @@ export async function galleryRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/api/v1/gallery',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    { preHandler: [blockUnauthorized(), requirePermission('gallery:create')] },
     async (req, reply) => {
       const body = GalleryItemCreateSchema.parse(req.body);
       const existing = await repo.getGalleryItemById(body.id);
@@ -86,7 +86,7 @@ export async function galleryRoutes(fastify: FastifyInstance) {
 
   fastify.put(
     '/api/v1/gallery/:id',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    { preHandler: [blockUnauthorized(), requirePermission('gallery:update')] },
     async (req, reply) => {
       const { id } = req.params as { id: string };
       const body = GalleryItemUpdateSchema.parse(req.body);
@@ -98,7 +98,7 @@ export async function galleryRoutes(fastify: FastifyInstance) {
 
   fastify.delete(
     '/api/v1/gallery/:id',
-    { preHandler: [blockUnauthorized(), adminOnly()] },
+    { preHandler: [blockUnauthorized(), requirePermission('gallery:delete')] },
     async (req, reply) => {
       const { id } = req.params as { id: string };
       const deleted = await repo.deleteGalleryItem(id);

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminOnly, blockUnauthorized } from '../middleware/auth.js';
+import { blockUnauthorized, requirePermission } from '../middleware/auth.js';
 import * as repo from '../db/repository.js';
 import { AchievementCreateSchema, AchievementUpdateSchema } from '../schemas/index.js';
 import { parsePaging } from './courses.js';
@@ -63,7 +63,7 @@ export async function achievementRoutes(fastify: FastifyInstance) {
     return { data: achievement };
   });
 
-  fastify.post('/api/v1/achievements', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
+  fastify.post('/api/v1/achievements', { preHandler: [blockUnauthorized(), requirePermission('achievements:create')] }, async (req, reply) => {
     const body = AchievementCreateSchema.parse(req.body);
     const existing = await repo.getAchievementById(body.id);
     if (existing) return reply.code(409).send({ error: 'Achievement exists' });
@@ -71,7 +71,7 @@ export async function achievementRoutes(fastify: FastifyInstance) {
     return reply.code(201).send({ data: created });
   });
 
-  fastify.put('/api/v1/achievements/:id', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
+  fastify.put('/api/v1/achievements/:id', { preHandler: [blockUnauthorized(), requirePermission('achievements:update')] }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = AchievementUpdateSchema.parse(req.body);
     const existing = await repo.getAchievementById(id);
@@ -86,7 +86,7 @@ export async function achievementRoutes(fastify: FastifyInstance) {
     return { data: updated };
   });
 
-  fastify.delete('/api/v1/achievements/:id', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
+  fastify.delete('/api/v1/achievements/:id', { preHandler: [blockUnauthorized(), requirePermission('achievements:delete')] }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const deleted = await repo.deleteAchievement(id);
     if (!deleted) return reply.code(404).send({ error: 'Achievement not found' });
