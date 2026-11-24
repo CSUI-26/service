@@ -56,10 +56,10 @@ const PAGE_SIZE = 15;
 
 function ContentRequestsAdminTab({
   currentUserNpm,
-  isAdmin,
+  canManage,
 }: {
   currentUserNpm: string;
-  isAdmin: boolean;
+  canManage: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -96,7 +96,7 @@ function ContentRequestsAdminTab({
 
   useKeyboardShortcuts(
     {
-      n: openCreate,
+      ...(canManage ? { n: openCreate } : {}),
       '/': (event) => {
         event.preventDefault();
         searchRef.current?.focus();
@@ -152,7 +152,13 @@ function ContentRequestsAdminTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_11rem_auto_auto]">
+      <div
+        className={
+          canManage
+            ? 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_11rem_auto_auto]'
+            : 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_11rem_auto]'
+        }
+      >
         <SearchInput
           ref={searchRef}
           placeholder="Search title, description, or NPM"
@@ -207,10 +213,12 @@ function ContentRequestsAdminTab({
           </Button>
         ) : null}
 
-        <Button type="button" onClick={openCreate}>
-          <Plus aria-hidden="true" />
-          New content request
-        </Button>
+        {canManage ? (
+          <Button type="button" onClick={openCreate}>
+            <Plus aria-hidden="true" />
+            New content request
+          </Button>
+        ) : null}
       </div>
 
       <ListState
@@ -297,16 +305,18 @@ function ContentRequestsAdminTab({
                       >
                         <MessageSquare aria-hidden="true" />
                       </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setDeleting(item)}
-                        aria-label={`Delete ${item.title}`}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
+                      {canManage ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setDeleting(item)}
+                          aria-label={`Delete ${item.title}`}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -323,18 +333,20 @@ function ContentRequestsAdminTab({
         />
       </ListState>
 
-      <ContentRequestFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        editing={editing}
-        mode="admin"
-        saving={saving}
-        onDelete={(item) => {
-          setFormOpen(false);
-          setDeleting(item);
-        }}
-        onSubmit={handleSubmitForm}
-      />
+      {canManage ? (
+        <ContentRequestFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          editing={editing}
+          mode="admin"
+          saving={saving}
+          onDelete={(item) => {
+            setFormOpen(false);
+            setDeleting(item);
+          }}
+          onSubmit={handleSubmitForm}
+        />
+      ) : null}
 
       <ThreadConversationDialog
         domain="content-request"
@@ -345,36 +357,39 @@ function ContentRequestsAdminTab({
         }}
         mode="admin"
         currentUserNpm={currentUserNpm}
-        isAdmin={isAdmin}
+        isAdmin={canManage}
         onEditThread={openEdit}
         onThreadChanged={list.reload}
       />
 
-      <ConfirmDialog
-        open={Boolean(deleting)}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setDeleting(null);
-        }}
-        title="Delete content request"
-        description={
-          <>
-            Delete <strong>{deleting?.title}</strong> and all replies? This action cannot be undone.
-          </>
-        }
-        confirmLabel="Delete request"
-        pending={removing}
-        onConfirm={handleConfirmDelete}
-      />
+      {canManage ? (
+        <ConfirmDialog
+          open={Boolean(deleting)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDeleting(null);
+          }}
+          title="Delete content request"
+          description={
+            <>
+              Delete <strong>{deleting?.title}</strong> and all replies? This action cannot be
+              undone.
+            </>
+          }
+          confirmLabel="Delete request"
+          pending={removing}
+          onConfirm={handleConfirmDelete}
+        />
+      ) : null}
     </div>
   );
 }
 
 function FeedbackAdminTab({
   currentUserNpm,
-  isAdmin,
+  canManage,
 }: {
   currentUserNpm: string;
-  isAdmin: boolean;
+  canManage: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -411,7 +426,7 @@ function FeedbackAdminTab({
 
   useKeyboardShortcuts(
     {
-      n: openCreate,
+      ...(canManage ? { n: openCreate } : {}),
       '/': (event) => {
         event.preventDefault();
         searchRef.current?.focus();
@@ -467,7 +482,13 @@ function FeedbackAdminTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_11rem_auto_auto]">
+      <div
+        className={
+          canManage
+            ? 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_11rem_auto_auto]'
+            : 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_11rem_auto]'
+        }
+      >
         <SearchInput
           ref={searchRef}
           placeholder="Search subject, description, or NPM"
@@ -521,10 +542,12 @@ function FeedbackAdminTab({
           </Button>
         ) : null}
 
-        <Button type="button" onClick={openCreate}>
-          <Plus aria-hidden="true" />
-          New feedback thread
-        </Button>
+        {canManage ? (
+          <Button type="button" onClick={openCreate}>
+            <Plus aria-hidden="true" />
+            New feedback thread
+          </Button>
+        ) : null}
       </div>
 
       <ListState
@@ -613,16 +636,18 @@ function FeedbackAdminTab({
                       >
                         <MessageSquare aria-hidden="true" />
                       </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setDeleting(thread)}
-                        aria-label={`Delete ${thread.title}`}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
+                      {canManage ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setDeleting(thread)}
+                          aria-label={`Delete ${thread.title}`}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -639,18 +664,20 @@ function FeedbackAdminTab({
         />
       </ListState>
 
-      <FeedbackFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        editing={editing}
-        mode="admin"
-        saving={saving}
-        onDelete={(thread) => {
-          setFormOpen(false);
-          setDeleting(thread);
-        }}
-        onSubmit={handleSubmitForm}
-      />
+      {canManage ? (
+        <FeedbackFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          editing={editing}
+          mode="admin"
+          saving={saving}
+          onDelete={(thread) => {
+            setFormOpen(false);
+            setDeleting(thread);
+          }}
+          onSubmit={handleSubmitForm}
+        />
+      ) : null}
 
       <ThreadConversationDialog
         domain="feedback"
@@ -661,26 +688,29 @@ function FeedbackAdminTab({
         }}
         mode="admin"
         currentUserNpm={currentUserNpm}
-        isAdmin={isAdmin}
+        isAdmin={canManage}
         onEditThread={openEdit}
         onThreadChanged={list.reload}
       />
 
-      <ConfirmDialog
-        open={Boolean(deleting)}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setDeleting(null);
-        }}
-        title="Delete feedback thread"
-        description={
-          <>
-            Delete <strong>{deleting?.title}</strong> and all replies? This action cannot be undone.
-          </>
-        }
-        confirmLabel="Delete thread"
-        pending={removing}
-        onConfirm={handleConfirmDelete}
-      />
+      {canManage ? (
+        <ConfirmDialog
+          open={Boolean(deleting)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDeleting(null);
+          }}
+          title="Delete feedback thread"
+          description={
+            <>
+              Delete <strong>{deleting?.title}</strong> and all replies? This action cannot be
+              undone.
+            </>
+          }
+          confirmLabel="Delete thread"
+          pending={removing}
+          onConfirm={handleConfirmDelete}
+        />
+      ) : null}
     </div>
   );
 }
@@ -688,36 +718,88 @@ function FeedbackAdminTab({
 export default function AdminRequestsPage() {
   useDocumentTitle('Requests & Feedback (Admin)');
 
-  const { user } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
   const currentUserNpm = user?.npm ?? '';
-  const isAdmin = Boolean(user?.isAdmin);
+  const canViewContentRequests = hasAnyPermission([
+    'content_requests:read_all',
+    'content_requests:manage',
+  ]);
+  const canManageContentRequests = hasPermission('content_requests:manage');
+  const canViewFeedback = hasAnyPermission(['feedback:read_all', 'feedback:manage']);
+  const canManageFeedback = hasPermission('feedback:manage');
+
+  const [selectedTab, setSelectedTab] = useState<'content' | 'feedback' | null>(null);
+  const activeTab: 'content' | 'feedback' =
+    selectedTab === 'content' && canViewContentRequests
+      ? 'content'
+      : selectedTab === 'feedback' && canViewFeedback
+        ? 'feedback'
+        : canViewContentRequests
+          ? 'content'
+          : 'feedback';
+
+  const canManageActiveTab =
+    activeTab === 'content' ? canManageContentRequests : canManageFeedback;
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Requests & Feedback"
         description={
-          <>
-            Triage member content submissions, feedback, and private support threads. Press{' '}
-            <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
-          </>
+          canManageActiveTab ? (
+            <>
+              Triage member content submissions, feedback, and private support threads. Press{' '}
+              <Kbd>n</Kbd> to add, <Kbd>/</Kbd> to search.
+            </>
+          ) : (
+            <>
+              Review member content submissions, feedback, and private support threads. Press{' '}
+              <Kbd>/</Kbd> to search.
+            </>
+          )
         }
       />
 
-      <Tabs defaultValue="content" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="content">Content Requests</TabsTrigger>
-          <TabsTrigger value="feedback">Feedback &amp; Help</TabsTrigger>
-        </TabsList>
+      {!canViewContentRequests && !canViewFeedback ? (
+        <EmptyState
+          icon={Inbox}
+          title="No inbox access"
+          description="You do not have permission to view content requests or feedback threads."
+        />
+      ) : (
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setSelectedTab(value as 'content' | 'feedback')}
+          className="space-y-4"
+        >
+          <TabsList>
+            {canViewContentRequests ? (
+              <TabsTrigger value="content">Content Requests</TabsTrigger>
+            ) : null}
+            {canViewFeedback ? (
+              <TabsTrigger value="feedback">Feedback &amp; Help</TabsTrigger>
+            ) : null}
+          </TabsList>
 
-        <TabsContent value="content">
-          <ContentRequestsAdminTab currentUserNpm={currentUserNpm} isAdmin={isAdmin} />
-        </TabsContent>
+          {canViewContentRequests ? (
+            <TabsContent value="content">
+              <ContentRequestsAdminTab
+                currentUserNpm={currentUserNpm}
+                canManage={canManageContentRequests}
+              />
+            </TabsContent>
+          ) : null}
 
-        <TabsContent value="feedback">
-          <FeedbackAdminTab currentUserNpm={currentUserNpm} isAdmin={isAdmin} />
-        </TabsContent>
-      </Tabs>
+          {canViewFeedback ? (
+            <TabsContent value="feedback">
+              <FeedbackAdminTab
+                currentUserNpm={currentUserNpm}
+                canManage={canManageFeedback}
+              />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      )}
     </div>
   );
 }

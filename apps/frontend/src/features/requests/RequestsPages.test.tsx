@@ -6,7 +6,9 @@ import type {
   ContentRequestSummary,
   FeedbackThreadDetail,
   FeedbackThreadSummary,
+  Permission,
 } from '@zenith/shared';
+import type { AuthState } from '@/features/auth/AuthProvider';
 import { AuthContext } from '@/features/auth/useAuth';
 import type { AuthUser } from '@/features/auth/types';
 import ContentRequestsPage from '@/features/content-requests/ContentRequestsPage';
@@ -14,32 +16,56 @@ import FeedbackPage from '@/features/feedback/FeedbackPage';
 import AdminRequestsPage from '@/features/requests/AdminRequestsPage';
 import * as apiModule from '@/lib/api';
 
-const MEMBER_USER: AuthUser = {
-  nama: 'Budi Santoso',
-  npm: '2606123456',
-  role: 'user',
-  isAdmin: false,
-  isWhitelisted: true,
-  isSuperAdmin: false,
-  roles: [],
-  permissions: [],
-};
+function makeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
+  return {
+    nama: 'Budi Santoso',
+    npm: '2606123456',
+    isWhitelisted: true,
+    isSuperAdmin: false,
+    roles: [],
+    permissions: [],
+    ...overrides,
+  };
+}
 
-const ADMIN_USER: AuthUser = {
+function makeAuthState(user: AuthUser): AuthState {
+  const hasPermission = (permission: Permission): boolean =>
+    Boolean(user.isWhitelisted && (user.isSuperAdmin || user.permissions.includes(permission)));
+
+  const hasAnyPermission = (permissions: readonly Permission[]): boolean => {
+    if (permissions.length === 0) return false;
+    return Boolean(
+      user.isWhitelisted &&
+        (user.isSuperAdmin || permissions.some((p) => user.permissions.includes(p))),
+    );
+  };
+
+  const hasAdminAccess = Boolean(
+    user.isWhitelisted && (user.isSuperAdmin || user.permissions.length > 0),
+  );
+
+  return {
+    user,
+    loading: false,
+    error: null,
+    login: vi.fn(),
+    logout: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+    setSessionUser: vi.fn(),
+    hasPermission,
+    hasAnyPermission,
+    hasAdminAccess,
+  };
+}
+
+const MEMBER_USER = makeAuthUser();
+
+const SUPER_ADMIN_USER = makeAuthUser({
   nama: 'Admin Zenith',
   npm: '2606888572',
-  role: 'admin',
-  isAdmin: true,
-  isWhitelisted: true,
-  isSuperAdmin: false,
-  roles: [{ id: 'role-admin', slug: 'admin', name: 'Admin' }],
-  permissions: [
-    'content_requests:read_all',
-    'content_requests:manage',
-    'feedback:read_all',
-    'feedback:manage',
-  ],
-};
+  isSuperAdmin: true,
+  roles: [{ id: 'role-super-admin', slug: 'super-admin', name: 'Super Admin' }],
+});
 
 const CONTENT_SUMMARY: ContentRequestSummary = {
   id: 42,
@@ -97,9 +123,13 @@ const FEEDBACK_DETAIL: FeedbackThreadDetail = {
     {
       id: 201,
       threadId: 77,
-      authorNpm: ADMIN_USER.npm!,
+      authorNpm: SUPER_ADMIN_USER.npm!,
       authorRole: 'admin',
-      author: { npm: ADMIN_USER.npm!, name: ADMIN_USER.nama, nama_panggilan: 'Admin' },
+      author: {
+        npm: SUPER_ADMIN_USER.npm!,
+        name: SUPER_ADMIN_USER.nama,
+        nama_panggilan: 'Admin',
+      },
       body: 'Sedang kami periksa.',
       image: null,
       createdAt: 1796001200,
@@ -109,32 +139,7 @@ const FEEDBACK_DETAIL: FeedbackThreadDetail = {
 };
 
 function renderWithAuth(ui: React.ReactElement, user: AuthUser) {
-  return render(
-    <AuthContext.Provider
-      value={{
-        user,
-        loading: false,
-        error: null,
-        login: vi.fn(),
-        logout: vi.fn().mockResolvedValue(undefined),
-        refresh: vi.fn().mockResolvedValue(undefined),
-        setSessionUser: vi.fn(),
-        hasPermission: (permission) =>
-          Boolean(user.isWhitelisted && (user.isSuperAdmin || user.permissions.includes(permission))),
-        hasAnyPermission: (permissions) =>
-          permissions.length > 0 &&
-          Boolean(
-            user.isWhitelisted &&
-              (user.isSuperAdmin || permissions.some((p) => user.permissions.includes(p))),
-          ),
-        hasAdminAccess: Boolean(
-          user.isWhitelisted && (user.isSuperAdmin || user.permissions.length > 0),
-        ),
-      }}
-    >
-      {ui}
-    </AuthContext.Provider>,
-  );
+  return render(<AuthContext.Provider value={makeAuthState(user)}>{ui}</AuthContext.Provider>);
 }
 
 function assertAntiSlopAndAccessibleButtons() {
@@ -322,20 +327,207 @@ describe('ContentRequestsPage, FeedbackPage & AdminRequestsPage', () => {
       };
     });
 
-    renderWithAuth(<AdminRequestsPage />, ADMIN_USER);
+    renderWithAuth(<AdminRequestsPage />, SUPER_ADMIN_USER);
 
     expect(await screen.findByText('Request Prestasi Gemastik 2026')).toBeInTheDocument();
     expect(screen.getByText('#42')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New content request' })).toBeInTheDocument();
     assertAntiSlopAndAccessibleButtons();
 
     await user.click(screen.getByRole('tab', { name: 'Feedback & Help' }));
     expect(await screen.findByText('Kendala Akses Profil')).toBeInTheDocument();
     expect(screen.getByText('#77')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New feedback thread' })).toBeInTheDocument();
 
     await user.click(
       screen.getByRole('button', { name: 'Inspect thread Kendala Akses Profil' }),
     );
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('Sedang kami periksa.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Thread status' })).toBeInTheDocument();
+  });
+
+  it('scopes AdminRequestsPage to read-only Content Requests for content_requests:read_all only', async () => {
+    const user = userEvent.setup();
+    const apiSpy = vi.spyOn(apiModule, 'api').mockImplementation(async (path) => {
+      if (path.startsWith('/content-requests/42')) {
+        return { data: CONTENT_DETAIL };
+      }
+      if (path.startsWith('/content-requests')) {
+        return {
+          data: [CONTENT_SUMMARY],
+          total: 1,
+          page: 1,
+          limit: 15,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+
+    const reviewer = makeAuthUser({
+      nama: 'Content Reviewer',
+      npm: '2606999001',
+      permissions: ['content_requests:read_all'],
+    });
+
+    renderWithAuth(<AdminRequestsPage />, reviewer);
+
+    expect(await screen.findByText('Request Prestasi Gemastik 2026')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Content Requests' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Feedback & Help' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New content request' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Delete Request Prestasi Gemastik 2026' }),
+    ).not.toBeInTheDocument();
+    expect(apiSpy.mock.calls.some(([url]) => String(url).startsWith('/feedback'))).toBe(false);
+    assertAntiSlopAndAccessibleButtons();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect thread Request Prestasi Gemastik 2026' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(
+      screen.getByText('Mohon bantuannya untuk verifikasi sertifikat.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Thread status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('shows Content Requests moderation controls for content_requests:read_all + content_requests:manage without Feedback tab', async () => {
+    const user = userEvent.setup();
+    const apiSpy = vi.spyOn(apiModule, 'api').mockImplementation(async (path) => {
+      if (path.startsWith('/content-requests/42')) {
+        return { data: CONTENT_DETAIL };
+      }
+      if (path.startsWith('/content-requests')) {
+        return {
+          data: [CONTENT_SUMMARY],
+          total: 1,
+          page: 1,
+          limit: 15,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+
+    const moderator = makeAuthUser({
+      nama: 'Content Moderator',
+      npm: '2606999002',
+      permissions: ['content_requests:read_all', 'content_requests:manage'],
+    });
+
+    renderWithAuth(<AdminRequestsPage />, moderator);
+
+    expect(await screen.findByText('Request Prestasi Gemastik 2026')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Feedback & Help' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New content request' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Delete Request Prestasi Gemastik 2026' }),
+    ).toBeInTheDocument();
+    expect(apiSpy.mock.calls.some(([url]) => String(url).startsWith('/feedback'))).toBe(false);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect thread Request Prestasi Gemastik 2026' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Thread status' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('defaults to read-only Feedback view without fetching content requests for feedback:read_all only', async () => {
+    const user = userEvent.setup();
+    const apiSpy = vi.spyOn(apiModule, 'api').mockImplementation(async (path) => {
+      if (path.startsWith('/feedback/77')) {
+        return { data: FEEDBACK_DETAIL };
+      }
+      if (path.startsWith('/feedback')) {
+        return {
+          data: [FEEDBACK_SUMMARY],
+          total: 1,
+          page: 1,
+          limit: 15,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+
+    const feedbackReviewer = makeAuthUser({
+      nama: 'Feedback Reviewer',
+      npm: '2606999003',
+      permissions: ['feedback:read_all'],
+    });
+
+    renderWithAuth(<AdminRequestsPage />, feedbackReviewer);
+
+    expect(await screen.findByText('Kendala Akses Profil')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Feedback & Help' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Content Requests' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New feedback thread' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Delete Kendala Akses Profil' }),
+    ).not.toBeInTheDocument();
+    expect(
+      apiSpy.mock.calls.some(([url]) => String(url).startsWith('/content-requests')),
+    ).toBe(false);
+    assertAntiSlopAndAccessibleButtons();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect thread Kendala Akses Profil' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Sedang kami periksa.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Thread status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('shows Feedback moderation controls for feedback:read_all + feedback:manage without Content Requests tab', async () => {
+    const user = userEvent.setup();
+    const apiSpy = vi.spyOn(apiModule, 'api').mockImplementation(async (path) => {
+      if (path.startsWith('/feedback/77')) {
+        return { data: FEEDBACK_DETAIL };
+      }
+      if (path.startsWith('/feedback')) {
+        return {
+          data: [FEEDBACK_SUMMARY],
+          total: 1,
+          page: 1,
+          limit: 15,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+
+    const feedbackModerator = makeAuthUser({
+      nama: 'Feedback Moderator',
+      npm: '2606999004',
+      permissions: ['feedback:read_all', 'feedback:manage'],
+    });
+
+    renderWithAuth(<AdminRequestsPage />, feedbackModerator);
+
+    expect(await screen.findByText('Kendala Akses Profil')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Content Requests' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New feedback thread' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Delete Kendala Akses Profil' }),
+    ).toBeInTheDocument();
+    expect(
+      apiSpy.mock.calls.some(([url]) => String(url).startsWith('/content-requests')),
+    ).toBe(false);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect thread Kendala Akses Profil' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Thread status' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
 });
