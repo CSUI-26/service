@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "seed": "tsx src/db/seed.ts",
+    "seed:dev": "tsx src/db/seed-dev.ts",
     "seed:prod": "node dist/db/seed.js",
     "test": "vitest run",
     "test:watch": "vitest",

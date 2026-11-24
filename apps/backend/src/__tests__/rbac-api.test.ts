@@ -1003,4 +1003,74 @@ describe('Granular RBAC API integration', () => {
     expect(verifyCreatedRes.statusCode).toBe(200);
     expect(verifyCreatedRes.json().data.dateOfBirth).toBe('2004-05-06');
   });
+
+  it('12) dev-only auth endpoints fail closed when disabled or in production, and issue sessions in dev mode', async () => {
+    const prevEnable = process.env.ENABLE_DEV_AUTH;
+    const prevNodeEnv = process.env.NODE_ENV;
+    try {
+      delete process.env.ENABLE_DEV_AUTH;
+      process.env.NODE_ENV = 'test';
+
+      const disabledListRes = await api({ method: 'GET', url: '/api/v1/auth/dev-accounts' });
+      expect(disabledListRes.statusCode).toBe(404);
+
+      const disabledLoginRes = await api({
+        method: 'POST',
+        url: '/api/v1/auth/dev-login',
+        payload: { npm: ENV_SUPERADMIN_NPM },
+      });
+      expect(disabledLoginRes.statusCode).toBe(404);
+
+      process.env.ENABLE_DEV_AUTH = 'true';
+      process.env.NODE_ENV = 'production';
+
+      const prodListRes = await api({ method: 'GET', url: '/api/v1/auth/dev-accounts' });
+      expect(prodListRes.statusCode).toBe(404);
+
+      const prodLoginRes = await api({
+        method: 'POST',
+        url: '/api/v1/auth/dev-login',
+        payload: { npm: ENV_SUPERADMIN_NPM },
+      });
+      expect(prodLoginRes.statusCode).toBe(404);
+
+      process.env.NODE_ENV = 'test';
+      const enabledListRes = await api({ method: 'GET', url: '/api/v1/auth/dev-accounts' });
+      expect(enabledListRes.statusCode).toBe(200);
+      expect(Array.isArray(enabledListRes.json().data)).toBe(true);
+
+      const loginSuperRes = await api({
+        method: 'POST',
+        url: '/api/v1/auth/dev-login',
+        payload: { npm: ENV_SUPERADMIN_NPM },
+      });
+      expect(loginSuperRes.statusCode).toBe(200);
+      expect(loginSuperRes.json().data.user.isSuperAdmin).toBe(true);
+      expect(loginSuperRes.json().data.user.permissions.length).toBe(29);
+      const setCookies = String(loginSuperRes.headers['set-cookie'] ?? '');
+      expect(setCookies).toContain('token=');
+      expect(setCookies).toContain('zenith_dev=1');
+
+      const devLogoutRes = await api({
+        method: 'POST',
+        url: '/api/v1/auth/logout',
+        headers: { cookie: 'zenith_dev=1' },
+      });
+      expect(devLogoutRes.statusCode).toBe(200);
+      expect(devLogoutRes.json().data.logoutUrl).toBe('http://localhost:5173/login');
+
+      const unregisteredRes = await api({
+        method: 'POST',
+        url: '/api/v1/auth/dev-login',
+        payload: { npm: '0000000000' },
+      });
+      expect(unregisteredRes.statusCode).toBe(403);
+      expect(unregisteredRes.json().redirect).toBe('/access-denied');
+    } finally {
+      if (prevEnable === undefined) delete process.env.ENABLE_DEV_AUTH;
+      else process.env.ENABLE_DEV_AUTH = prevEnable;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
 });

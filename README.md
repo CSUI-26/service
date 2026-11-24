@@ -80,11 +80,12 @@ Prerequisites: Node.js 22+, `pnpm`, and Docker.
 
    docker compose -f compose.dev.yml up -d
    ```
-2. Install dependencies, run migrations, and seed sample data:
+2. Install dependencies, run migrations, and seed sample data + local RBAC test personas:
    ```bash
    pnpm install
    pnpm db:migrate
    pnpm seed
+   pnpm seed:dev
    ```
 3. Start the workspace dev servers (`@zenith/shared` & `@zenith/sso-ui` build automatically first):
    ```bash
@@ -92,6 +93,7 @@ Prerequisites: Node.js 22+, `pnpm`, and Docker.
    ```
    - **Frontend:** `http://localhost:5173` (proxies `/api/*` and `/health` to backend)
    - **Backend:** `http://localhost:3001`
+   - **Dev Quick Login:** With `ENABLE_DEV_AUTH=true` and `NODE_ENV !== 'production'`, `/login` displays one-click persona sign-in buttons seeded by `pnpm seed:dev` (`2606888572` Super Admin, `2606990001` Ops Admin, `2606990002` Media & Course Editor, `2606990003` Requests Moderator, `2606990004` Regular Member, plus an unregistered `403` check). Disabled (`404`) when `NODE_ENV=production` or `ENABLE_DEV_AUTH` is unset.
 
 ---
 
