@@ -61,7 +61,7 @@ describe('API integration', () => {
     }
   });
 
-  it('includes email and role on GET /api/v1/members for whitelisted session', async () => {
+  it('includes email and omits role on GET /api/v1/members for whitelisted session', async () => {
     const token = signToken({ nama: 'Admin', npm: '2606888572' });
     const res = await app.inject({
       method: 'GET',
@@ -73,7 +73,7 @@ describe('API integration', () => {
     expect(members).toHaveLength(2);
     for (const member of members) {
       expect(member).toHaveProperty('email');
-      expect(member).toHaveProperty('role');
+      expect(member).not.toHaveProperty('role');
     }
   });
 
@@ -117,7 +117,7 @@ describe('API integration', () => {
       const updated = updateRes.json().data;
       expect(updated.npm).toBe(target.npm);
       expect(updated.nama_panggilan).toBe('UpdatedNick');
-      expect(updated.role).toBe(target.role);
+      expect(updated).not.toHaveProperty('role');
     } finally {
       await app.inject({
         method: 'PUT',
@@ -162,15 +162,38 @@ describe('API integration', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('admin token can call admin endpoint validation', async () => {
-    const token = signToken({ nama: 'Admin', npm: '2606888572', isAdmin: true, role: 'admin' });
-    const res = await app.inject({
+  it('returns 404 for removed PUT /api/v1/members/:npm/role route and ignores injected role/permissions on PUT /api/v1/members/me', async () => {
+    const adminToken = signToken({ nama: 'Admin', npm: '2606888572' });
+    const legacyRoleRes = await app.inject({
       method: 'PUT',
       url: '/api/v1/members/2606888572/role',
-      headers: { cookie: `token=${token}` },
-      payload: { role: 'invalid' },
+      headers: { cookie: `token=${adminToken}` },
+      payload: { role: 'admin' },
     });
-    expect([400, 403]).toContain(res.statusCode);
+    expect(legacyRoleRes.statusCode).toBe(404);
+
+    const memberToken = signToken({ nama: 'Member One', npm: '2606990001' });
+    const selfUpdateRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/members/me',
+      headers: { cookie: `token=${memberToken}` },
+      payload: { role: 'admin', permissions: ['rbac:manage'] },
+    });
+    expect(selfUpdateRes.statusCode).toBe(200);
+    const updatedMember = selfUpdateRes.json().data;
+    expect(updatedMember.npm).toBe('2606990001');
+    expect(updatedMember).not.toHaveProperty('role');
+    expect(updatedMember).not.toHaveProperty('permissions');
+
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { cookie: `token=${memberToken}` },
+    });
+    expect(meRes.statusCode).toBe(200);
+    const me = meRes.json().data;
+    expect(me.isSuperAdmin).toBe(false);
+    expect(me.permissions).not.toContain('rbac:manage');
   });
 
   it('creates, moves across semesters, and deletes course with orphan semester pruning', async () => {
@@ -397,7 +420,7 @@ describe('API integration', () => {
     });
     expect(listRes.statusCode).toBe(200);
     const nonAdmins = (listRes.json().data as any[]).filter(
-      (m) => m.npm !== '2606888572' && m.role !== 'admin',
+      (m) => m.npm !== '2606888572',
     );
     const target = nonAdmins[0];
     const peer = nonAdmins[1];

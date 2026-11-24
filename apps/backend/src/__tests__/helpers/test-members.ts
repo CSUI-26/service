@@ -20,7 +20,6 @@ export async function ensureTestMembers(): Promise<void> {
         namaPanggilan: 'Admin',
         programId,
         foto: DEFAULT_FOTO,
-        role: 'admin',
       },
       {
         npm: '2606990001',
@@ -29,7 +28,6 @@ export async function ensureTestMembers(): Promise<void> {
         namaPanggilan: 'One',
         programId,
         foto: DEFAULT_FOTO,
-        role: 'user',
       },
       {
         npm: '2606990002',
@@ -38,7 +36,6 @@ export async function ensureTestMembers(): Promise<void> {
         namaPanggilan: 'Two',
         programId,
         foto: DEFAULT_FOTO,
-        role: 'user',
       },
     ])
     .onConflictDoNothing();
