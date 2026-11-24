@@ -13,6 +13,7 @@ export interface NavItem {
   icon: LucideIcon;
   end?: boolean;
   requireAdmin?: boolean;
+  requireAdminAccess?: boolean;
   matchPaths?: string[];
 }
 
@@ -24,6 +25,7 @@ export const ADMIN_SUB_ROUTES = [
   '/gallery',
   '/activities',
   '/admin/requests',
+  '/admin/roles',
 ] as const;
 
 export const navItems: NavItem[] = [
@@ -54,6 +56,7 @@ export const navItems: NavItem[] = [
     description: 'Manage programs, members & inbox',
     icon: ShieldCheck,
     requireAdmin: true,
+    requireAdminAccess: true,
     matchPaths: [...ADMIN_SUB_ROUTES],
   },
 ];
