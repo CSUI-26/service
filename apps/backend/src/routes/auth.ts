@@ -126,8 +126,8 @@ export async function authRoutes(fastify: FastifyInstance) {
     if (!npm) return reply.code(401).send({ error: 'Unauthorized' });
 
     try {
-      // Lock role and npm at schema validation boundary
-      const updates = MemberUpdateSchema.omit({ role: true }).parse(req.body);
+      // Lock npm at schema validation boundary
+      const updates = MemberUpdateSchema.parse(req.body);
       const member = await repo.updateMember(npm, updates);
       if (!member) return reply.code(404).send({ error: 'Member not found' });
       invalidateMemberAuthCache(npm);

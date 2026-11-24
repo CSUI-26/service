@@ -132,14 +132,14 @@ export function optionalAuth() {
 }
 
 /**
- * Strips private member fields (`email`, `role`, `dateOfBirth`) based on caller access level.
+ * Strips private member fields (`email`, `dateOfBirth`) based on caller access level.
  */
 export function serializeMemberForViewer(
   member: Member,
   user?: AuthUser,
-): Omit<Member, 'email' | 'role' | 'dateOfBirth'> | Omit<Member, 'dateOfBirth'> | Member {
+): Omit<Member, 'email' | 'dateOfBirth'> | Omit<Member, 'dateOfBirth'> | Member {
   if (!user?.isWhitelisted) {
-    const { email: _email, role: _role, dateOfBirth: _dob, ...publicMember } = member;
+    const { email: _email, dateOfBirth: _dob, ...publicMember } = member;
     return publicMember;
   }
   if (user.npm !== member.npm && !hasPermission(user, 'members:read_pii')) {

@@ -12,7 +12,6 @@ export interface NavItem {
   description?: string;
   icon: LucideIcon;
   end?: boolean;
-  requireAdmin?: boolean;
   requireAdminAccess?: boolean;
   matchPaths?: string[];
 }
@@ -55,7 +54,6 @@ export const navItems: NavItem[] = [
     label: 'Admin Hub',
     description: 'Manage programs, members & inbox',
     icon: ShieldCheck,
-    requireAdmin: true,
     requireAdminAccess: true,
     matchPaths: [...ADMIN_SUB_ROUTES],
   },

@@ -111,15 +111,10 @@ export const MemberSchema = z.object({
   niche: z.string(),
   quotes: z.string(),
   foto: MemberFotoSchema,
-  role: z.enum(['user', 'admin']).optional(),
 });
 
 export const MemberCreateSchema = MemberSchema;
 export const MemberUpdateSchema = MemberSchema.partial().omit({ npm: true });
-
-export const MemberRoleUpdateSchema = z.object({
-  role: z.enum(['user', 'admin']),
-});
 
 // Achievement schemas
 const AchievementFields = {

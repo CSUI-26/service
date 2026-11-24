@@ -30,18 +30,18 @@ describe('navigation', () => {
     expect(findNavItem('/my-profile')?.label).toBe('Profilku');
     expect(findNavItem('/my-profile/edit')?.label).toBe('Profilku');
     expect(findNavItem('/content-requests')?.label).toBe('Permintaan Konten');
-    expect(findNavItem('/content-requests')?.requireAdmin).toBeUndefined();
+    expect(findNavItem('/content-requests')?.requireAdminAccess).toBeUndefined();
     expect(findNavItem('/feedback')?.label).toBe('Feedback & Bantuan');
-    expect(findNavItem('/feedback')?.requireAdmin).toBeUndefined();
+    expect(findNavItem('/feedback')?.requireAdminAccess).toBeUndefined();
     expect(findNavItem('/admin')).toMatchObject({
       label: 'Admin Hub',
-      requireAdmin: true,
+      requireAdminAccess: true,
     });
 
     for (const subRoute of ADMIN_SUB_ROUTES) {
       expect(findNavItem(subRoute)).toMatchObject({
         label: 'Admin Hub',
-        requireAdmin: true,
+        requireAdminAccess: true,
       });
       expect(isAdminSubRoute(subRoute)).toBe(true);
     }

@@ -55,7 +55,7 @@ export async function memberRoutes(fastify: FastifyInstance) {
     '/api/v1/members',
     { preHandler: [blockUnauthorized(), requirePermission('members:create')] },
     async (req, reply) => {
-      const body = MemberCreateSchema.omit({ role: true }).parse(req.body);
+      const body = MemberCreateSchema.parse(req.body);
       const existing = await repo.getMemberByNpm(body.npm);
       if (existing) return reply.code(409).send({ error: 'Member exists' });
       const member = await repo.createMember(body);
@@ -71,7 +71,7 @@ export async function memberRoutes(fastify: FastifyInstance) {
       if (ADMIN_NPM_LIST.includes(npm) && !req.user?.isSuperAdmin) {
         return reply.code(403).send({ error: 'Forbidden: cannot modify superadmin member' });
       }
-      const body = MemberUpdateSchema.omit({ role: true }).parse(req.body);
+      const body = MemberUpdateSchema.parse(req.body);
       const member = await repo.updateMember(npm, body);
       if (!member) return reply.code(404).send({ error: 'Member not found' });
       return { data: member };
