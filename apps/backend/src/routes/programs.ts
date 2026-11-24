@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminOnly, blockUnauthorized } from '../middleware/auth.js';
+import { blockUnauthorized, requirePermission } from '../middleware/auth.js';
 import * as repo from '../db/repository.js';
 import { ProgramCreateSchema, ProgramUpdateSchema } from '../schemas/index.js';
 
@@ -38,7 +38,7 @@ export async function programRoutes(fastify: FastifyInstance) {
     return { data: await repo.getAllSemesters(program) };
   });
 
-  fastify.post('/api/v1/programs', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
+  fastify.post('/api/v1/programs', { preHandler: [blockUnauthorized(), requirePermission('programs:create')] }, async (req, reply) => {
     const body = ProgramCreateSchema.parse(req.body);
     const existing = await repo.getProgramById(body.id);
     if (existing) return reply.code(409).send({ error: 'Program exists' });
@@ -46,7 +46,7 @@ export async function programRoutes(fastify: FastifyInstance) {
     return reply.code(201).send({ data: program });
   });
 
-  fastify.put('/api/v1/programs/:id', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
+  fastify.put('/api/v1/programs/:id', { preHandler: [blockUnauthorized(), requirePermission('programs:update')] }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = ProgramUpdateSchema.parse(req.body);
     const program = await repo.updateProgram(id, body);
@@ -54,7 +54,7 @@ export async function programRoutes(fastify: FastifyInstance) {
     return { data: program };
   });
 
-  fastify.delete('/api/v1/programs/:id', { preHandler: [blockUnauthorized(), adminOnly()] }, async (req, reply) => {
+  fastify.delete('/api/v1/programs/:id', { preHandler: [blockUnauthorized(), requirePermission('programs:delete')] }, async (req, reply) => {
     const { id } = req.params as { id: string };
     if ((await repo.countMembers({ program: id })) > 0) {
       return reply.code(409).send({ error: 'Program has members' });
