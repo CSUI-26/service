@@ -25,9 +25,5 @@ if (!existsSync(envPath) && existsSync(devExamplePath)) {
   console.log('Created .env from .env.dev.example');
 }
 
-const sharedDist = path.join(rootDir, 'packages', 'shared', 'dist', 'index.js');
-if (!existsSync(sharedDist)) {
-  runPnpm(['--filter', '@zenith/shared', 'run', 'build']);
-}
-
+runPnpm(['--filter', '@zenith/shared', '--filter', '@zenith/sso-ui', 'run', 'build']);
 runPnpm(['--filter', '@zenith/backend', 'run', 'dev:bootstrap']);
