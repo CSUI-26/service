@@ -30,8 +30,6 @@ export interface AuthUser {
   isSuperAdmin: boolean;
   roles: AuthRoleSummary[];
   permissions: Permission[];
-  /** @deprecated Temporary compatibility flag; removed once all routes migrate to permissions (Task 15). */
-  isAdmin: boolean;
   org?: { faculty: string; studyProgram: string; programType: string };
 }
 
@@ -66,7 +64,6 @@ async function toUser(payload: any, useCache = false): Promise<AuthUser> {
   const permissions = isWhitelisted
     ? computeEffectivePermissions(isSuperAdmin, snapshot.rolePermissions, snapshot.directPermissions)
     : [];
-  const isAdmin = isWhitelisted && (isSuperAdmin || permissions.length > 0);
 
   const result: AuthUser = {
     nama: typeof payload?.nama === 'string' ? payload.nama : '',
@@ -79,7 +76,6 @@ async function toUser(payload: any, useCache = false): Promise<AuthUser> {
     isSuperAdmin,
     roles,
     permissions,
-    isAdmin,
   };
 
   if (useCache && npm) {
@@ -105,6 +101,7 @@ export function hasPermission(user: AuthUser | undefined, permission: Permission
  * Checks whether an authenticated, whitelisted user holds at least one of the given permissions.
  */
 export function hasAnyPermission(user: AuthUser | undefined, permissions: readonly Permission[]): boolean {
+  if (permissions.length === 0) return false;
   return Boolean(
     user?.isWhitelisted && (user.isSuperAdmin || permissions.some((p) => user.permissions?.includes(p))),
   );
@@ -162,17 +159,6 @@ function requireAccess(
     }
     if (!check(req.user)) {
       return reply.code(403).send({ error: forbiddenMessage });
-    }
-  };
-}
-
-/**
- * Temporary legacy admin guard; removed in Task 15 once all routes migrate to permissions.
- */
-export function adminOnly() {
-  return async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!req.user?.isAdmin) {
-      return reply.code(403).send({ error: 'Forbidden: admin only' });
     }
   };
 }

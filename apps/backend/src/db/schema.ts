@@ -61,13 +61,11 @@ export const members = pgTable('members', {
   niche: text('niche'),
   quotes: text('quotes'),
   foto: jsonb('foto').$type<{ url: string; config?: ImageConfig }>().notNull(),
-  role: text('role').notNull().default('user'),
   createdAt: integer('created_at').notNull().default(sql`extract(epoch from now())::int`),
   updatedAt: integer('updated_at').notNull().default(sql`extract(epoch from now())::int`),
 }, (table) => ({
   programIdx: index('idx_members_program').on(table.programId),
   nameIdx: index('idx_members_name').on(table.name),
-  roleIdx: index('idx_members_role').on(table.role),
 }));
 
 export const achievements = pgTable('achievements', {
