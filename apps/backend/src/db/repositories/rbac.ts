@@ -1,0 +1,628 @@
+import { randomUUID } from 'node:crypto';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import {
+  computeEffectivePermissions,
+  PERMISSIONS,
+  type AuthRoleSummary,
+  type MemberAccess,
+  type MemberAccessUpdate,
+  type Permission,
+  type RbacAuditLog,
+  type RbacAuditTargetType,
+  type RoleAssignedMember,
+  type RoleCreate,
+  type RoleDetail,
+  type RoleSummary,
+  type RoleUpdate,
+} from '@zenith/shared';
+import { ADMIN_NPM_LIST } from '../../config/auth.js';
+import { db, type DbExecutor } from '../client.js';
+import {
+  memberPermissions,
+  memberRoles,
+  members,
+  rbacAuditLogs,
+  rolePermissions,
+  roles,
+} from '../schema.js';
+
+function sortCanonicalPermissions(perms: Iterable<Permission>): Permission[] {
+  const granted = new Set<Permission>(perms);
+  return PERMISSIONS.filter((permission) => granted.has(permission));
+}
+
+async function fetchRolePermissionsMap(
+  roleIds: string[],
+  executor: DbExecutor = db,
+): Promise<Map<string, Permission[]>> {
+  const permsByRole = new Map<string, Permission[]>();
+  if (roleIds.length === 0) return permsByRole;
+
+  const rpRows = await executor
+    .select({
+      roleId: rolePermissions.roleId,
+      permission: rolePermissions.permission,
+    })
+    .from(rolePermissions)
+    .where(inArray(rolePermissions.roleId, roleIds));
+
+  for (const row of rpRows) {
+    const list = permsByRole.get(row.roleId) ?? [];
+    list.push(row.permission);
+    permsByRole.set(row.roleId, list);
+  }
+  return permsByRole;
+}
+
+async function hydrateRoleSummaries(
+  roleRows: (typeof roles.$inferSelect)[],
+  executor: DbExecutor = db,
+): Promise<RoleSummary[]> {
+  if (roleRows.length === 0) return [];
+
+  const roleIds = roleRows.map((row) => row.id);
+  const [permsByRole, countRows] = await Promise.all([
+    fetchRolePermissionsMap(roleIds, executor),
+    executor
+      .select({
+        roleId: memberRoles.roleId,
+        memberCount: sql<number>`count(*)::int`,
+      })
+      .from(memberRoles)
+      .where(inArray(memberRoles.roleId, roleIds))
+      .groupBy(memberRoles.roleId),
+  ]);
+
+  const countsByRole = new Map<string, number>();
+  for (const row of countRows) {
+    countsByRole.set(row.roleId, Number(row.memberCount ?? 0));
+  }
+
+  return roleRows.map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    permissions: sortCanonicalPermissions(permsByRole.get(row.id) ?? []),
+    memberCount: countsByRole.get(row.id) ?? 0,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }));
+}
+
+function toRoleAuditState(role: {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+}): Record<string, unknown> {
+  return {
+    id: role.id,
+    slug: role.slug,
+    name: role.name,
+    description: role.description,
+    permissions: role.permissions,
+  };
+}
+
+async function insertAuditLog(
+  tx: DbExecutor,
+  entry: {
+    actorNpm: string;
+    action: string;
+    targetType: RbacAuditTargetType;
+    targetId: string;
+    beforeState: Record<string, unknown> | null;
+    afterState: Record<string, unknown> | null;
+  },
+): Promise<void> {
+  await tx.insert(rbacAuditLogs).values({
+    actorNpm: entry.actorNpm || null,
+    action: entry.action,
+    targetType: entry.targetType,
+    targetId: entry.targetId,
+    beforeState: entry.beforeState,
+    afterState: entry.afterState,
+  });
+}
+
+/**
+ * Loads a member's existence flag, assigned roles, and canonicalized role/direct permissions.
+ */
+export async function getMemberAccessSnapshot(
+  npm: string,
+  executor: DbExecutor = db,
+): Promise<{
+  exists: boolean;
+  roles: AuthRoleSummary[];
+  rolePermissions: Permission[];
+  directPermissions: Permission[];
+}> {
+  if (!npm) {
+    return {
+      exists: false,
+      roles: [],
+      rolePermissions: [],
+      directPermissions: [],
+    };
+  }
+
+  const memberRows = await executor
+    .select({ npm: members.npm })
+    .from(members)
+    .where(eq(members.npm, npm));
+
+  if (memberRows.length === 0) {
+    return {
+      exists: false,
+      roles: [],
+      rolePermissions: [],
+      directPermissions: [],
+    };
+  }
+
+  const [assignedRoleRows, directPermRows] = await Promise.all([
+    executor
+      .select({
+        id: roles.id,
+        slug: roles.slug,
+        name: roles.name,
+      })
+      .from(memberRoles)
+      .innerJoin(roles, eq(memberRoles.roleId, roles.id))
+      .where(eq(memberRoles.memberNpm, npm))
+      .orderBy(asc(roles.name), asc(roles.id)),
+    executor
+      .select({ permission: memberPermissions.permission })
+      .from(memberPermissions)
+      .where(eq(memberPermissions.memberNpm, npm)),
+  ]);
+
+  const permsByRole = await fetchRolePermissionsMap(
+    assignedRoleRows.map((row) => row.id),
+    executor,
+  );
+  const rawRolePermissions = Array.from(permsByRole.values()).flat();
+
+  return {
+    exists: true,
+    roles: assignedRoleRows,
+    rolePermissions: sortCanonicalPermissions(rawRolePermissions),
+    directPermissions: sortCanonicalPermissions(directPermRows.map((row) => row.permission)),
+  };
+}
+
+/**
+ * Resolves full member access metadata including env Super Admin status and effective permissions.
+ */
+export async function getMemberAccess(
+  npm: string,
+  executor: DbExecutor = db,
+): Promise<MemberAccess | null> {
+  const snapshot = await getMemberAccessSnapshot(npm, executor);
+  if (!snapshot.exists) return null;
+
+  const isSuperAdmin = ADMIN_NPM_LIST.includes(npm);
+  return {
+    npm,
+    isSuperAdmin,
+    roleIds: snapshot.roles.map((role) => role.id),
+    directPermissions: snapshot.directPermissions,
+    effectivePermissions: computeEffectivePermissions(
+      isSuperAdmin,
+      snapshot.rolePermissions,
+      snapshot.directPermissions,
+    ),
+  };
+}
+
+/**
+ * Lists all roles with canonically ordered permissions and assigned member counts.
+ */
+export async function getAllRolesWithCounts(executor: DbExecutor = db): Promise<RoleSummary[]> {
+  const roleRows = await executor
+    .select()
+    .from(roles)
+    .orderBy(asc(roles.name), asc(roles.id));
+  return hydrateRoleSummaries(roleRows, executor);
+}
+
+/**
+ * Batch-fetches role summaries for the given role IDs.
+ */
+export async function getRolesByIds(
+  ids: string[],
+  executor: DbExecutor = db,
+): Promise<RoleSummary[]> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+
+  const roleRows = await executor
+    .select()
+    .from(roles)
+    .where(inArray(roles.id, uniqueIds))
+    .orderBy(asc(roles.name), asc(roles.id));
+  return hydrateRoleSummaries(roleRows, executor);
+}
+
+/**
+ * Fetches a single role with its permissions and assigned member summaries.
+ */
+export async function getRoleDetailById(
+  id: string,
+  executor: DbExecutor = db,
+): Promise<RoleDetail | null> {
+  const rows = await executor.select().from(roles).where(eq(roles.id, id));
+  const roleRow = rows[0];
+  if (!roleRow) return null;
+
+  const [summaries, assignedRows] = await Promise.all([
+    hydrateRoleSummaries([roleRow], executor),
+    executor
+      .select({
+        npm: members.npm,
+        name: members.name,
+        namaPanggilan: members.namaPanggilan,
+      })
+      .from(memberRoles)
+      .innerJoin(members, eq(memberRoles.memberNpm, members.npm))
+      .where(eq(memberRoles.roleId, id))
+      .orderBy(asc(members.name), asc(members.npm)),
+  ]);
+
+  const summary = summaries[0];
+  if (!summary) return null;
+
+  return {
+    ...summary,
+    members: assignedRows.map((row) => ({
+      npm: row.npm,
+      name: row.name,
+      nama_panggilan: row.namaPanggilan,
+    })),
+  };
+}
+
+/**
+ * Creates a role, assigns its permissions, and records a `role.created` audit log entry atomically.
+ */
+export async function createRole(input: RoleCreate, actorNpm: string): Promise<RoleDetail> {
+  return db.transaction(async (tx) => {
+    const id = randomUUID();
+    const permissions = sortCanonicalPermissions(input.permissions);
+
+    const [created] = await tx
+      .insert(roles)
+      .values({
+        id,
+        slug: input.slug,
+        name: input.name,
+        description: input.description ?? '',
+      })
+      .returning();
+
+    if (permissions.length > 0) {
+      await tx.insert(rolePermissions).values(
+        permissions.map((permission) => ({
+          roleId: id,
+          permission,
+        })),
+      );
+    }
+
+    const detail: RoleDetail = {
+      id: created.id,
+      slug: created.slug,
+      name: created.name,
+      description: created.description,
+      permissions,
+      memberCount: 0,
+      members: [],
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    };
+
+    await insertAuditLog(tx, {
+      actorNpm,
+      action: 'role.created',
+      targetType: 'role',
+      targetId: created.id,
+      beforeState: null,
+      afterState: toRoleAuditState(detail),
+    });
+
+    return detail;
+  });
+}
+
+/**
+ * Updates a role and its permissions atomically, returning affected member NPMs for cache invalidation.
+ */
+export async function updateRole(
+  id: string,
+  input: RoleUpdate,
+  actorNpm: string,
+): Promise<{ role: RoleDetail; affectedNpms: string[] } | null> {
+  return db.transaction(async (tx) => {
+    const existing = await getRoleDetailById(id, tx);
+    if (!existing) return null;
+
+    const beforeState = toRoleAuditState(existing);
+
+    const set: Record<string, unknown> = {};
+    if (input.slug !== undefined) set.slug = input.slug;
+    if (input.name !== undefined) set.name = input.name;
+    if (input.description !== undefined) set.description = input.description;
+
+    if (Object.keys(set).length > 0 || input.permissions !== undefined) {
+      set.updatedAt = sql`extract(epoch from now())::int`;
+      await tx.update(roles).set(set).where(eq(roles.id, id));
+    }
+
+    if (input.permissions !== undefined) {
+      const nextPermissions = sortCanonicalPermissions(input.permissions);
+      await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, id));
+      if (nextPermissions.length > 0) {
+        await tx.insert(rolePermissions).values(
+          nextPermissions.map((permission) => ({
+            roleId: id,
+            permission,
+          })),
+        );
+      }
+    }
+
+    const updated = (await getRoleDetailById(id, tx))!;
+
+    await insertAuditLog(tx, {
+      actorNpm,
+      action: 'role.updated',
+      targetType: 'role',
+      targetId: id,
+      beforeState,
+      afterState: toRoleAuditState(updated),
+    });
+
+    return {
+      role: updated,
+      affectedNpms: updated.members.map((member) => member.npm),
+    };
+  });
+}
+
+/**
+ * Deletes a role atomically, guarding against in-use assignments unless `force` is enabled.
+ */
+export async function deleteRole(
+  id: string,
+  options: { force: boolean },
+  actorNpm: string,
+): Promise<
+  | { status: 'not_found' }
+  | { status: 'conflict'; assignedMemberCount: number }
+  | { status: 'deleted'; affectedNpms: string[] }
+> {
+  return db.transaction(async (tx) => {
+    const existing = await getRoleDetailById(id, tx);
+    if (!existing) {
+      return { status: 'not_found' };
+    }
+
+    if (existing.members.length > 0 && !options.force) {
+      return { status: 'conflict', assignedMemberCount: existing.members.length };
+    }
+
+    // Delete member_roles before roles when forcing because member_roles.role_id uses ON DELETE RESTRICT.
+    const deletedAssignments = options.force
+      ? await tx
+          .delete(memberRoles)
+          .where(eq(memberRoles.roleId, id))
+          .returning({ memberNpm: memberRoles.memberNpm })
+      : [];
+    const affectedNpms = deletedAssignments.map((row) => row.memberNpm);
+
+    await tx.delete(roles).where(eq(roles.id, id));
+
+    await insertAuditLog(tx, {
+      actorNpm,
+      action: 'role.deleted',
+      targetType: 'role',
+      targetId: id,
+      beforeState: {
+        ...toRoleAuditState(existing),
+        assignedMemberCount: Math.max(existing.members.length, affectedNpms.length),
+        affectedNpms,
+      },
+      afterState: null,
+    });
+
+    return { status: 'deleted', affectedNpms };
+  });
+}
+
+/**
+ * Replaces a member's assigned roles and direct permission grants transactionally with audit logging.
+ */
+export async function updateMemberAccess(
+  npm: string,
+  input: MemberAccessUpdate,
+  actorNpm: string,
+): Promise<{ exists: boolean; access?: MemberAccess }> {
+  return db.transaction(async (tx) => {
+    const beforeSnapshot = await getMemberAccessSnapshot(npm, tx);
+    if (!beforeSnapshot.exists) {
+      return { exists: false };
+    }
+
+    const isSuperAdmin = ADMIN_NPM_LIST.includes(npm);
+    const nextRoleIds = Array.from(new Set(input.roleIds.filter(Boolean)));
+    const nextDirectPermissions = sortCanonicalPermissions(input.directPermissions);
+
+    const beforeEffectivePermissions = computeEffectivePermissions(
+      isSuperAdmin,
+      beforeSnapshot.rolePermissions,
+      beforeSnapshot.directPermissions,
+    );
+
+    const beforeState = {
+      roleIds: beforeSnapshot.roles.map((role) => role.id),
+      directPermissions: beforeSnapshot.directPermissions,
+      effectivePermissions: beforeEffectivePermissions,
+    };
+
+    await tx.delete(memberRoles).where(eq(memberRoles.memberNpm, npm));
+    if (nextRoleIds.length > 0) {
+      await tx.insert(memberRoles).values(
+        nextRoleIds.map((roleId) => ({
+          memberNpm: npm,
+          roleId,
+          assignedByNpm: actorNpm || null,
+        })),
+      );
+    }
+
+    await tx.delete(memberPermissions).where(eq(memberPermissions.memberNpm, npm));
+    if (nextDirectPermissions.length > 0) {
+      await tx.insert(memberPermissions).values(
+        nextDirectPermissions.map((permission) => ({
+          memberNpm: npm,
+          permission,
+          grantedByNpm: actorNpm || null,
+        })),
+      );
+    }
+
+    let afterRoleIds: string[] = [];
+    let afterRolePermissions: Permission[] = [];
+    if (nextRoleIds.length > 0) {
+      const [assignedRoles, permsByRole] = await Promise.all([
+        tx
+          .select({ id: roles.id })
+          .from(roles)
+          .where(inArray(roles.id, nextRoleIds))
+          .orderBy(asc(roles.name), asc(roles.id)),
+        fetchRolePermissionsMap(nextRoleIds, tx),
+      ]);
+      afterRoleIds = assignedRoles.map((role) => role.id);
+      afterRolePermissions = sortCanonicalPermissions(Array.from(permsByRole.values()).flat());
+    }
+
+    const effectivePermissions = computeEffectivePermissions(
+      isSuperAdmin,
+      afterRolePermissions,
+      nextDirectPermissions,
+    );
+
+    const afterState = {
+      roleIds: afterRoleIds,
+      directPermissions: nextDirectPermissions,
+      effectivePermissions,
+    };
+
+    await insertAuditLog(tx, {
+      actorNpm,
+      action: 'member_access.updated',
+      targetType: 'member_access',
+      targetId: npm,
+      beforeState,
+      afterState,
+    });
+
+    return {
+      exists: true,
+      access: {
+        npm,
+        isSuperAdmin,
+        roleIds: afterRoleIds,
+        directPermissions: nextDirectPermissions,
+        effectivePermissions,
+      },
+    };
+  });
+}
+
+/**
+ * Returns paginated RBAC audit log entries ordered newest-first with optional actor details.
+ */
+export async function getRbacAuditLogs(
+  params: {
+    page?: number;
+    limit?: number;
+    targetType?: RbacAuditTargetType;
+    actorNpm?: string;
+  } = {},
+): Promise<{
+  data: RbacAuditLog[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const page = Math.max(1, params.page ?? 1);
+  const limit = Math.min(100, Math.max(1, params.limit ?? 20));
+  const offset = (page - 1) * limit;
+
+  const conditions: SQL[] = [];
+  if (params.targetType !== undefined) {
+    conditions.push(eq(rbacAuditLogs.targetType, params.targetType));
+  }
+  if (params.actorNpm !== undefined) {
+    conditions.push(eq(rbacAuditLogs.actorNpm, params.actorNpm));
+  }
+
+  let countQuery = db.select({ total: sql<number>`count(*)::int` }).from(rbacAuditLogs).$dynamic();
+  if (conditions.length > 0) countQuery = countQuery.where(and(...conditions));
+
+  let rowsQuery = db
+    .select({
+      log: rbacAuditLogs,
+      actorNpm: members.npm,
+      actorName: members.name,
+      actorNickname: members.namaPanggilan,
+    })
+    .from(rbacAuditLogs)
+    .leftJoin(members, eq(rbacAuditLogs.actorNpm, members.npm))
+    .$dynamic();
+  if (conditions.length > 0) rowsQuery = rowsQuery.where(and(...conditions));
+
+  const [countRows, rows] = await Promise.all([
+    countQuery,
+    rowsQuery
+      .orderBy(desc(rbacAuditLogs.createdAt), desc(rbacAuditLogs.id))
+      .limit(limit)
+      .offset(offset),
+  ]);
+
+  const total = Number(countRows[0]?.total ?? 0);
+
+  const data: RbacAuditLog[] = rows.map((row) => {
+    const actor: RoleAssignedMember | undefined = row.actorNpm
+      ? {
+          npm: row.actorNpm,
+          name: row.actorName ?? '',
+          nama_panggilan: row.actorNickname ?? '',
+        }
+      : undefined;
+
+    return {
+      id: row.log.id,
+      actorNpm: row.log.actorNpm ?? null,
+      ...(actor ? { actor } : {}),
+      action: row.log.action,
+      targetType: row.log.targetType,
+      targetId: row.log.targetId,
+      beforeState: row.log.beforeState ?? null,
+      afterState: row.log.afterState ?? null,
+      createdAt: row.log.createdAt,
+    };
+  });
+
+  return {
+    data,
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  };
+}

@@ -7,3 +7,4 @@ export * from './repositories/activities.js';
 export * from './repositories/contentRequests.js';
 export * from './repositories/feedback.js';
 export * from './repositories/adminStats.js';
+export * from './repositories/rbac.js';
