@@ -541,4 +541,136 @@ describe('ContentRequestsPage, FeedbackPage & AdminRequestsPage', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
+
+  it('allows a content_requests:read_all-only user to edit their own thread from AdminRequestsPage', async () => {
+    const user = userEvent.setup();
+    const apiSpy = vi.spyOn(apiModule, 'api').mockImplementation(async (path, init) => {
+      if (path === '/content-requests/42' && init?.method === 'PUT') {
+        return {
+          data: {
+            ...CONTENT_DETAIL,
+            title: 'Updated Own Request Title',
+          },
+        };
+      }
+      if (path.startsWith('/content-requests/42')) {
+        return { data: CONTENT_DETAIL };
+      }
+      if (path.startsWith('/content-requests')) {
+        return {
+          data: [CONTENT_SUMMARY],
+          total: 1,
+          page: 1,
+          limit: 15,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+
+    const ownAuthorReviewer = makeAuthUser({
+      nama: MEMBER_USER.nama,
+      npm: MEMBER_USER.npm,
+      permissions: ['content_requests:read_all'],
+    });
+
+    renderWithAuth(<AdminRequestsPage />, ownAuthorReviewer);
+
+    expect(await screen.findByText('Request Prestasi Gemastik 2026')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect thread Request Prestasi Gemastik 2026' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Thread status' })).not.toBeInTheDocument();
+
+    const editButton = screen.getByRole('button', { name: 'Edit' });
+    await user.click(editButton);
+
+    expect(await screen.findByRole('heading', { name: 'Edit content request' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Updated Own Request Title' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(apiSpy).toHaveBeenCalledWith(
+        '/content-requests/42',
+        expect.objectContaining({ method: 'PUT' }),
+      );
+    });
+
+    const putCall = apiSpy.mock.calls.find(
+      ([p, init]) => p === '/content-requests/42' && init?.method === 'PUT',
+    );
+    expect(JSON.parse(String(putCall?.[1]?.body))).toMatchObject({
+      title: 'Updated Own Request Title',
+    });
+  });
+
+  it('allows a feedback:read_all-only user to edit their own thread from AdminRequestsPage', async () => {
+    const user = userEvent.setup();
+    const apiSpy = vi.spyOn(apiModule, 'api').mockImplementation(async (path, init) => {
+      if (path === '/feedback/77' && init?.method === 'PUT') {
+        return {
+          data: {
+            ...FEEDBACK_DETAIL,
+            title: 'Updated Own Feedback Subject',
+          },
+        };
+      }
+      if (path.startsWith('/feedback/77')) {
+        return { data: FEEDBACK_DETAIL };
+      }
+      if (path.startsWith('/feedback')) {
+        return {
+          data: [FEEDBACK_SUMMARY],
+          total: 1,
+          page: 1,
+          limit: 15,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+
+    const ownAuthorReviewer = makeAuthUser({
+      nama: MEMBER_USER.nama,
+      npm: MEMBER_USER.npm,
+      permissions: ['feedback:read_all'],
+    });
+
+    renderWithAuth(<AdminRequestsPage />, ownAuthorReviewer);
+
+    expect(await screen.findByText('Kendala Akses Profil')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect thread Kendala Akses Profil' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Thread status' })).not.toBeInTheDocument();
+
+    const editButton = screen.getByRole('button', { name: 'Edit' });
+    await user.click(editButton);
+
+    expect(await screen.findByRole('heading', { name: 'Edit feedback thread' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Subject'), {
+      target: { value: 'Updated Own Feedback Subject' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(apiSpy).toHaveBeenCalledWith(
+        '/feedback/77',
+        expect.objectContaining({ method: 'PUT' }),
+      );
+    });
+
+    const putCall = apiSpy.mock.calls.find(
+      ([p, init]) => p === '/feedback/77' && init?.method === 'PUT',
+    );
+    expect(JSON.parse(String(putCall?.[1]?.body))).toMatchObject({
+      title: 'Updated Own Feedback Subject',
+    });
+  });
 });

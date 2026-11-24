@@ -16,6 +16,7 @@ import type { Member } from '@/features/members/types';
 import { membersApi } from '@/features/members/api';
 import { programsApi } from '@/features/programs/api';
 import type { Program } from '@/features/programs/types';
+import { useAuth } from '@/features/auth/useAuth';
 import { toast } from 'sonner';
 
 const emptyValues: MemberFormValues = {
@@ -78,6 +79,10 @@ export function MemberFormDialog({
   onPhotoSaved,
   onSubmit,
 }: MemberFormDialogProps) {
+  const { user, hasPermission } = useAuth();
+  const canManageDob =
+    !editing || editing.npm === user?.npm || hasPermission('members:read_pii');
+
   const form = useForm<MemberFormValues>({
     resolver: zodResolver(memberFormSchema),
     defaultValues: toFormValues(editing),
@@ -120,7 +125,14 @@ export function MemberFormDialog({
       onOpenChange={onOpenChange}
       title={editing ? 'Edit member' : 'Add member'}
       description="NPM is used as the primary identity and cannot be changed after saving."
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit((values) => {
+        if (!canManageDob) {
+          const { dateOfBirth: _ignored, ...rest } = values;
+          onSubmit(rest);
+          return;
+        }
+        onSubmit(values);
+      })}
       className="sm:max-w-2xl"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
@@ -187,14 +199,16 @@ export function MemberFormDialog({
               error={errors.nama_panggilan?.message}
               {...register('nama_panggilan')}
             />
-            <TextField
-              id="member-dob"
-              label="Date of birth"
-              type="date"
-              hint="Optional."
-              error={errors.dateOfBirth?.message}
-              {...register('dateOfBirth')}
-            />
+            {canManageDob ? (
+              <TextField
+                id="member-dob"
+                label="Date of birth"
+                type="date"
+                hint="Optional."
+                error={errors.dateOfBirth?.message}
+                {...register('dateOfBirth')}
+              />
+            ) : null}
           </div>
         </div>
 

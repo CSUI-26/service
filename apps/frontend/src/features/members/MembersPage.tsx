@@ -37,7 +37,7 @@ const PAGE_SIZE = 12;
 export default function MembersPage() {
   useDocumentTitle('Members');
 
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const canCreate = hasPermission('members:create');
   const canUpdate = hasPermission('members:update');
   const canDelete = hasPermission('members:delete');
@@ -107,7 +107,7 @@ export default function MembersPage() {
   const submit = async (values: MemberFormValues) => {
     if (editing && !canUpdate) return;
     if (!editing && !canCreate) return;
-    const payload = {
+    const basePayload = {
       ...toMemberPayload(values),
       major: programs.find((program) => program.id === values.programId)?.name ?? '',
     };
@@ -117,9 +117,16 @@ export default function MembersPage() {
 
     if (editing) {
       const previous = editing;
-      list.mutate((items) => items.map((item) => (item.npm === previous.npm ? payload : item)));
+      const canManageDob =
+        previous.npm === user?.npm || hasPermission('members:read_pii');
+      const updatePayload: Partial<Member> = canManageDob
+        ? basePayload
+        : (({ dateOfBirth: _ignored, ...rest }) => rest)(basePayload);
+      list.mutate((items) =>
+        items.map((item) => (item.npm === previous.npm ? { ...item, ...updatePayload } : item)),
+      );
       try {
-        await membersApi.update(previous.npm, payload);
+        await membersApi.update(previous.npm, updatePayload);
         toast.success('Member updated');
         list.reload();
       } catch (err) {
@@ -132,9 +139,9 @@ export default function MembersPage() {
       return;
     }
 
-    list.mutate((items) => [payload, ...items]);
+    list.mutate((items) => [basePayload, ...items]);
     try {
-      await membersApi.create(payload);
+      await membersApi.create(basePayload);
       toast.success('Member added');
       list.reload();
     } catch (err) {
@@ -320,7 +327,7 @@ export default function MembersPage() {
                             onClick={() =>
                               setAccessTarget({ npm: member.npm, name: member.name })
                             }
-                            aria-label="Manage access"
+                            aria-label={`Manage access for ${member.name}`}
                             title="Manage access"
                           >
                             <Shield aria-hidden="true" />

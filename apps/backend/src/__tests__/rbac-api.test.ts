@@ -26,7 +26,9 @@ const NPM_ALICE = '2606999001';
 const NPM_BOB = '2606999002';
 const NPM_CHARLIE = '2606999003';
 const NPM_DANA = '2606999004';
+const NPM_CREATED = '2606999005';
 const DISPOSABLE_NPMS = [NPM_ALICE, NPM_BOB, NPM_CHARLIE, NPM_DANA] as const;
+const CLEANUP_NPMS = [...DISPOSABLE_NPMS, NPM_CREATED] as const;
 
 const DEFAULT_FOTO = {
   url: '',
@@ -123,14 +125,14 @@ describe('Granular RBAC API integration', () => {
       .where(like(roles.slug, 'rbac-test-%'));
 
     const allRoleIds = Array.from(new Set([...createdRoleIds, ...staleRoles.map((r) => r.id)]));
-    const auditTargetIds = [...allRoleIds, ...DISPOSABLE_NPMS];
+    const auditTargetIds = [...allRoleIds, ...CLEANUP_NPMS];
 
     if (auditTargetIds.length > 0) {
       await db.delete(rbacAuditLogs).where(inArray(rbacAuditLogs.targetId, auditTargetIds));
     }
 
-    await db.delete(memberPermissions).where(inArray(memberPermissions.memberNpm, [...DISPOSABLE_NPMS]));
-    await db.delete(memberRoles).where(inArray(memberRoles.memberNpm, [...DISPOSABLE_NPMS]));
+    await db.delete(memberPermissions).where(inArray(memberPermissions.memberNpm, [...CLEANUP_NPMS]));
+    await db.delete(memberRoles).where(inArray(memberRoles.memberNpm, [...CLEANUP_NPMS]));
     if (allRoleIds.length > 0) {
       await db.delete(memberRoles).where(inArray(memberRoles.roleId, allRoleIds));
       await db.delete(roles).where(inArray(roles.id, allRoleIds));
@@ -143,7 +145,7 @@ describe('Granular RBAC API integration', () => {
     }
     await db
       .delete(contentRequests)
-      .where(inArray(contentRequests.authorNpm, [...DISPOSABLE_NPMS]));
+      .where(inArray(contentRequests.authorNpm, [...CLEANUP_NPMS]));
 
     if (createdGalleryIds.size > 0) {
       await db
@@ -159,9 +161,9 @@ describe('Granular RBAC API integration', () => {
     }
     await db.delete(achievements).where(like(achievements.id, 'rbac-test-%'));
 
-    await db.delete(members).where(inArray(members.npm, [...DISPOSABLE_NPMS]));
+    await db.delete(members).where(inArray(members.npm, [...CLEANUP_NPMS]));
 
-    for (const npm of [...DISPOSABLE_NPMS, UNWHITELISTED_ENV_NPM]) {
+    for (const npm of [...CLEANUP_NPMS, UNWHITELISTED_ENV_NPM]) {
       invalidateMemberAuthCache(npm);
     }
   }
@@ -925,5 +927,80 @@ describe('Granular RBAC API integration', () => {
     });
     expect(delegatedAuditRes.statusCode).toBe(200);
     expect(Array.isArray(delegatedAuditRes.json().data)).toBe(true);
+  });
+
+  it('11. strips dateOfBirth from POST/PUT /members responses and blocks unauthorized dateOfBirth overwrites without members:read_pii', async () => {
+    await setMemberAccess(NPM_CHARLIE, [], ['members:create', 'members:update']);
+
+    // Empty PUT must not leak target dateOfBirth in response.
+    const emptyPutRes = await api({
+      method: 'PUT',
+      url: `/api/v1/members/${NPM_BOB}`,
+      headers: { cookie: `token=${charlieToken}` },
+      payload: {},
+    });
+    expect(emptyPutRes.statusCode).toBe(200);
+    expect(emptyPutRes.json().data).not.toHaveProperty('dateOfBirth');
+
+    // PUT with dateOfBirth: null must not erase target member's stored date_of_birth.
+    const wipeAttemptRes = await api({
+      method: 'PUT',
+      url: `/api/v1/members/${NPM_BOB}`,
+      headers: { cookie: `token=${charlieToken}` },
+      payload: {
+        name: 'Zzz RBAC Member 2 Updated',
+        dateOfBirth: null,
+      },
+    });
+    expect(wipeAttemptRes.statusCode).toBe(200);
+    expect(wipeAttemptRes.json().data.name).toBe('Zzz RBAC Member 2 Updated');
+    expect(wipeAttemptRes.json().data).not.toHaveProperty('dateOfBirth');
+
+    const verifyBobRes = await api({
+      method: 'GET',
+      url: `/api/v1/members/${NPM_BOB}`,
+      headers: { cookie: `token=${superAdminToken}` },
+    });
+    expect(verifyBobRes.statusCode).toBe(200);
+    expect(verifyBobRes.json().data.name).toBe('Zzz RBAC Member 2 Updated');
+    expect(verifyBobRes.json().data.dateOfBirth).toBe('2005-08-17');
+
+    // POST /members without members:read_pii must not return dateOfBirth in the 201 response.
+    const programsRes = await api({ method: 'GET', url: '/api/v1/programs' });
+    expect(programsRes.statusCode).toBe(200);
+    const programId = (programsRes.json().data[0] as { id: string }).id;
+
+    const createRes = await api({
+      method: 'POST',
+      url: '/api/v1/members',
+      headers: { cookie: `token=${charlieToken}` },
+      payload: {
+        npm: NPM_CREATED,
+        email: 'zzz.rbac.created@example.com',
+        name: 'Zzz RBAC Created Member',
+        nama_panggilan: 'RbacCreated',
+        programId,
+        dateOfBirth: '2004-05-06',
+        instagram: '',
+        line: '',
+        github: '',
+        linkedin: '',
+        deskripsi: '',
+        niche: '',
+        quotes: '',
+        foto: DEFAULT_FOTO,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    expect(createRes.json().data.npm).toBe(NPM_CREATED);
+    expect(createRes.json().data).not.toHaveProperty('dateOfBirth');
+
+    const verifyCreatedRes = await api({
+      method: 'GET',
+      url: `/api/v1/members/${NPM_CREATED}`,
+      headers: { cookie: `token=${superAdminToken}` },
+    });
+    expect(verifyCreatedRes.statusCode).toBe(200);
+    expect(verifyCreatedRes.json().data.dateOfBirth).toBe('2004-05-06');
   });
 });

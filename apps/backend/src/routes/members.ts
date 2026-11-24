@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   blockUnauthorized,
+  hasPermission,
   optionalAuth,
   requirePermission,
   serializeMemberForViewer,
@@ -59,7 +60,7 @@ export async function memberRoutes(fastify: FastifyInstance) {
       const existing = await repo.getMemberByNpm(body.npm);
       if (existing) return reply.code(409).send({ error: 'Member exists' });
       const member = await repo.createMember(body);
-      return reply.code(201).send({ data: member });
+      return reply.code(201).send({ data: serializeMemberForViewer(member, req.user) });
     },
   );
 
@@ -72,9 +73,14 @@ export async function memberRoutes(fastify: FastifyInstance) {
         return reply.code(403).send({ error: 'Forbidden: cannot modify superadmin member' });
       }
       const body = MemberUpdateSchema.parse(req.body);
-      const member = await repo.updateMember(npm, body);
+      const canModifyDob =
+        npm === req.user?.npm || hasPermission(req.user, 'members:read_pii');
+      const updates = canModifyDob
+        ? body
+        : (({ dateOfBirth: _ignored, ...rest }) => rest)(body);
+      const member = await repo.updateMember(npm, updates);
       if (!member) return reply.code(404).send({ error: 'Member not found' });
-      return { data: member };
+      return { data: serializeMemberForViewer(member, req.user) };
     },
   );
 

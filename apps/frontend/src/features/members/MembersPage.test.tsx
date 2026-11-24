@@ -173,7 +173,7 @@ describe('MembersPage', () => {
     expect(screen.getByText('Baruna Fandhika')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Manage access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage access for Baruna Fandhika' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit Baruna Fandhika' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete Baruna Fandhika' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
@@ -202,7 +202,7 @@ describe('MembersPage', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
 
-    const manageAccessBtn = screen.getByRole('button', { name: 'Manage access' });
+    const manageAccessBtn = screen.getByRole('button', { name: 'Manage access for Baruna Fandhika' });
     expect(manageAccessBtn).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit Baruna Fandhika' })).not.toBeInTheDocument();
@@ -235,7 +235,7 @@ describe('MembersPage', () => {
     expect(screen.getByRole('button', { name: /add member/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit Baruna Fandhika' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete Baruna Fandhika' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Manage access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage access for Baruna Fandhika' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Delete Baruna Fandhika' }));
 
@@ -246,5 +246,50 @@ describe('MembersPage', () => {
     await waitFor(() => {
       expect(removeSpy).toHaveBeenCalledWith('2606123456');
     });
+  });
+
+  it('hides Date of birth and omits dateOfBirth from membersApi.update when editing a peer without members:read_pii', async () => {
+    const user = userEvent.setup();
+    const peerWithoutDob: Member = {
+      ...MEMBERS_FIXTURE[0],
+      foto: { url: 'https://example.com/avatar.webp' },
+    };
+    vi.spyOn(apiModule, 'api').mockResolvedValue({
+      data: [peerWithoutDob],
+      total: 1,
+      page: 1,
+      totalPages: 1,
+    });
+    const updateSpy = vi
+      .spyOn(membersApi, 'update')
+      .mockResolvedValue({ data: { ...peerWithoutDob, name: 'Baruna Updated' } });
+
+    renderMembersPage(
+      makeAuthUser({
+        nama: 'Member Editor',
+        npm: '2606999001',
+        permissions: ['members:update'],
+      }),
+    );
+
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit Baruna Fandhika' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText(/date of birth/i)).not.toBeInTheDocument();
+
+    const nameInput = within(dialog).getByLabelText('Full name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Baruna Updated');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+    });
+
+    const [updatedNpm, payload] = updateSpy.mock.calls[0];
+    expect(updatedNpm).toBe('2606123456');
+    expect(payload.name).toBe('Baruna Updated');
+    expect(payload).not.toHaveProperty('dateOfBirth');
   });
 });

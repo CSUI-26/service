@@ -84,11 +84,13 @@ function ContentRequestsAdminTab({
   });
 
   const openCreate = () => {
+    if (!canManage) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (item: ContentRequestSummary) => {
+    if (!canManage && item.authorNpm !== currentUserNpm) return;
     setActiveId(null);
     setEditing(item);
     setFormOpen(true);
@@ -106,6 +108,11 @@ function ContentRequestsAdminTab({
   );
 
   const handleSubmitForm = async (payload: ContentRequestCreate) => {
+    if (editing) {
+      if (!canManage && editing.authorNpm !== currentUserNpm) return;
+    } else if (!canManage) {
+      return;
+    }
     setSaving(true);
     try {
       if (editing) {
@@ -126,6 +133,7 @@ function ContentRequestsAdminTab({
 
   const handleConfirmDelete = async () => {
     if (!deleting) return;
+    if (!canManage && deleting.authorNpm !== currentUserNpm) return;
     const target = deleting;
     const snapshot = list.data;
     setRemoving(true);
@@ -333,17 +341,21 @@ function ContentRequestsAdminTab({
         />
       </ListState>
 
-      {canManage ? (
+      {canManage || Boolean(editing) ? (
         <ContentRequestFormDialog
           open={formOpen}
           onOpenChange={setFormOpen}
           editing={editing}
           mode="admin"
           saving={saving}
-          onDelete={(item) => {
-            setFormOpen(false);
-            setDeleting(item);
-          }}
+          onDelete={
+            canManage || editing?.authorNpm === currentUserNpm
+              ? (item) => {
+                  setFormOpen(false);
+                  setDeleting(item);
+                }
+              : undefined
+          }
           onSubmit={handleSubmitForm}
         />
       ) : null}
@@ -362,7 +374,7 @@ function ContentRequestsAdminTab({
         onThreadChanged={list.reload}
       />
 
-      {canManage ? (
+      {canManage || Boolean(deleting) ? (
         <ConfirmDialog
           open={Boolean(deleting)}
           onOpenChange={(nextOpen) => {
@@ -414,11 +426,13 @@ function FeedbackAdminTab({
   });
 
   const openCreate = () => {
+    if (!canManage) return;
     setEditing(null);
     setFormOpen(true);
   };
 
   const openEdit = (thread: FeedbackThreadSummary) => {
+    if (!canManage && thread.authorNpm !== currentUserNpm) return;
     setActiveId(null);
     setEditing(thread);
     setFormOpen(true);
@@ -436,6 +450,11 @@ function FeedbackAdminTab({
   );
 
   const handleSubmitForm = async (payload: FeedbackThreadCreate) => {
+    if (editing) {
+      if (!canManage && editing.authorNpm !== currentUserNpm) return;
+    } else if (!canManage) {
+      return;
+    }
     setSaving(true);
     try {
       if (editing) {
@@ -456,6 +475,7 @@ function FeedbackAdminTab({
 
   const handleConfirmDelete = async () => {
     if (!deleting) return;
+    if (!canManage && deleting.authorNpm !== currentUserNpm) return;
     const target = deleting;
     const snapshot = list.data;
     setRemoving(true);
@@ -664,17 +684,21 @@ function FeedbackAdminTab({
         />
       </ListState>
 
-      {canManage ? (
+      {canManage || Boolean(editing) ? (
         <FeedbackFormDialog
           open={formOpen}
           onOpenChange={setFormOpen}
           editing={editing}
           mode="admin"
           saving={saving}
-          onDelete={(thread) => {
-            setFormOpen(false);
-            setDeleting(thread);
-          }}
+          onDelete={
+            canManage || editing?.authorNpm === currentUserNpm
+              ? (thread) => {
+                  setFormOpen(false);
+                  setDeleting(thread);
+                }
+              : undefined
+          }
           onSubmit={handleSubmitForm}
         />
       ) : null}
@@ -693,7 +717,7 @@ function FeedbackAdminTab({
         onThreadChanged={list.reload}
       />
 
-      {canManage ? (
+      {canManage || Boolean(deleting) ? (
         <ConfirmDialog
           open={Boolean(deleting)}
           onOpenChange={(nextOpen) => {
