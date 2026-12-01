@@ -617,6 +617,24 @@ type RoleAssignedMember = {
   npm: string;
   name: string;
   nama_panggilan: string;
+  major?: string;
+  isSuperAdmin?: boolean;
+  assignedAt?: number;
+  assignedBy?: {
+    npm: string;
+    name: string;
+  } | null;
+};
+
+type RbacTrackedMember = {
+  npm: string;
+  name: string;
+  nama_panggilan: string;
+  major: string;
+  isSuperAdmin: boolean;
+  roles: AuthRoleSummary[];
+  directPermissions: Permission[];
+  effectivePermissionCount: number;
 };
 
 type RoleSummary = {
@@ -721,3 +739,9 @@ type RbacAuditLog = {
 - **Auth:** `Permission('rbac_audit:read')`
 - **Query Params (`RbacAuditLogQuerySchema`):** `page` (default `1`), `limit` (default `20`, max `100`), `targetType` (`'role' | 'member_access'`), `actorNpm`
 - **Response `200`:** Paginated `{ "data": RbacAuditLog[], "total", "page", "limit", "totalPages" }` ordered newest-first (`createdAt DESC, id DESC`).
+
+#### `GET /api/v1/rbac/members`
+- **Auth:** `AnyPermission(['roles:read', 'members:assign_access'])`
+- **Query Params (`RbacMembersQuerySchema`):** `page` (default `1`), `limit` (default `20`, max `100`), `search`, `roleId`, `accessType` (`'all' | 'superadmin' | 'role' | 'direct'`)
+- **Behavior:** Returns elevated members (Super Admins, role holders, and direct permission holders) without PII (`email` or `dateOfBirth`).
+- **Response `200`:** Paginated `{ "data": RbacTrackedMember[], "total", "page", "limit", "totalPages" }`.

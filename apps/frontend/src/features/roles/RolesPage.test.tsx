@@ -237,4 +237,72 @@ describe('RolesPage', () => {
     expect(within(dialog).getByLabelText(/Create Gallery Items/i)).toBeEnabled();
     expect(within(dialog).getByLabelText(/Delete Courses/i)).toBeDisabled();
   });
+
+  it('opens RoleMembersDialog from member count button and navigates to Member Access tab', async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(rolesApi, 'list').mockResolvedValue({
+      data: [GALLERY_ROLE, COURSE_ADMIN_ROLE],
+    });
+    const getSpy = vi.spyOn(rolesApi, 'get').mockResolvedValue({
+      data: {
+        ...GALLERY_ROLE,
+        members: [
+          {
+            npm: '2606111111',
+            name: 'Alice Wonder',
+            nama_panggilan: 'Alice',
+            major: 'Ilmu Komputer',
+            isSuperAdmin: false,
+            assignedAt: 1700000500,
+            assignedBy: null,
+          },
+        ],
+      },
+    });
+    const listTrackedSpy = vi.spyOn(rolesApi, 'listTrackedMembers').mockResolvedValue({
+      data: [
+        {
+          npm: '2606111111',
+          name: 'Alice Wonder',
+          nama_panggilan: 'Alice',
+          major: 'Ilmu Komputer',
+          isSuperAdmin: false,
+          roles: [{ id: GALLERY_ROLE.id, slug: GALLERY_ROLE.slug, name: GALLERY_ROLE.name }],
+          directPermissions: [],
+          effectivePermissionCount: 1,
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    });
+
+    renderRolesPage(makeAuthUser({ isSuperAdmin: true }));
+    await screen.findByText('Gallery Editor');
+
+    await user.click(screen.getByRole('button', { name: 'View members with Gallery Editor' }));
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith(GALLERY_ROLE.id);
+    });
+    expect(await screen.findByText('Alice Wonder')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Open in Member Access' }));
+
+    await waitFor(() => {
+      expect(listTrackedSpy).toHaveBeenCalledWith({
+        page: 1,
+        limit: 15,
+        search: undefined,
+        roleId: GALLERY_ROLE.id,
+        accessType: 'all',
+      });
+    });
+    expect(screen.getByRole('tab', { name: 'Member Access' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
 });

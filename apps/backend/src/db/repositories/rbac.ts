@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   computeEffectivePermissions,
   PERMISSIONS,
@@ -9,6 +9,8 @@ import {
   type Permission,
   type RbacAuditLog,
   type RbacAuditTargetType,
+  type RbacMemberAccessFilterType,
+  type RbacTrackedMember,
   type RoleAssignedMember,
   type RoleCreate,
   type RoleDetail,
@@ -21,6 +23,7 @@ import {
   memberPermissions,
   memberRoles,
   members,
+  programs,
   rbacAuditLogs,
   rolePermissions,
   roles,
@@ -264,9 +267,13 @@ export async function getRoleDetailById(
         npm: members.npm,
         name: members.name,
         namaPanggilan: members.namaPanggilan,
+        major: programs.name,
+        assignedAt: memberRoles.assignedAt,
+        assignedByNpm: memberRoles.assignedByNpm,
       })
       .from(memberRoles)
       .innerJoin(members, eq(memberRoles.memberNpm, members.npm))
+      .leftJoin(programs, eq(members.programId, programs.id))
       .where(eq(memberRoles.roleId, id))
       .orderBy(asc(members.name), asc(members.npm)),
   ]);
@@ -274,13 +281,45 @@ export async function getRoleDetailById(
   const summary = summaries[0];
   if (!summary) return null;
 
+  const actorNpms = Array.from(
+    new Set(
+      assignedRows
+        .map((row) => row.assignedByNpm)
+        .filter((npm): npm is string => Boolean(npm)),
+    ),
+  );
+
+  const actorNameByNpm = new Map<string, string>();
+  if (actorNpms.length > 0) {
+    const actorRows = await executor
+      .select({ npm: members.npm, name: members.name })
+      .from(members)
+      .where(inArray(members.npm, actorNpms));
+    for (const actorRow of actorRows) {
+      actorNameByNpm.set(actorRow.npm, actorRow.name);
+    }
+  }
+
   return {
     ...summary,
-    members: assignedRows.map((row) => ({
-      npm: row.npm,
-      name: row.name,
-      nama_panggilan: row.namaPanggilan,
-    })),
+    members: assignedRows.map((row) => {
+      const assignedBy = row.assignedByNpm
+        ? {
+            npm: row.assignedByNpm,
+            name: actorNameByNpm.get(row.assignedByNpm) ?? row.assignedByNpm,
+          }
+        : null;
+
+      return {
+        npm: row.npm,
+        name: row.name,
+        nama_panggilan: row.namaPanggilan,
+        major: row.major ?? '',
+        isSuperAdmin: ADMIN_NPM_LIST.includes(row.npm),
+        assignedAt: row.assignedAt,
+        assignedBy,
+      };
+    }),
   };
 }
 
@@ -624,5 +663,197 @@ export async function getRbacAuditLogs(
     page,
     limit,
     totalPages: Math.max(1, Math.ceil(total / limit)),
+  };
+}
+
+/**
+ * Returns paginated elevated members (Super Admins, role holders, and direct permission holders)
+ * without exposing PII fields such as `email` or `dateOfBirth`.
+ */
+export async function getRbacTrackedMembers(
+  params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    roleId?: string;
+    accessType?: RbacMemberAccessFilterType;
+  } = {},
+): Promise<{
+  data: RbacTrackedMember[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const page = Math.max(1, params.page ?? 1);
+  const limit = Math.min(100, Math.max(1, params.limit ?? 20));
+  const offset = (page - 1) * limit;
+  const accessType: RbacMemberAccessFilterType = params.accessType ?? 'all';
+  const roleId = params.roleId?.trim() || undefined;
+  const search = params.search?.trim() || undefined;
+
+  const roleHolderPromise = roleId
+    ? db
+        .selectDistinct({ npm: memberRoles.memberNpm })
+        .from(memberRoles)
+        .where(eq(memberRoles.roleId, roleId))
+    : Promise.resolve(null);
+
+  const superAdminSet = new Set(ADMIN_NPM_LIST.filter(Boolean));
+  const needRoleHolders = accessType === 'all' || accessType === 'role';
+  const needDirectHolders = accessType === 'all' || accessType === 'direct';
+
+  const [roleFilterRows, allRoleHolderRows, directHolderRows] = await Promise.all([
+    roleHolderPromise,
+    needRoleHolders
+      ? db.selectDistinct({ npm: memberRoles.memberNpm }).from(memberRoles)
+      : Promise.resolve([]),
+    needDirectHolders
+      ? db.selectDistinct({ npm: memberPermissions.memberNpm }).from(memberPermissions)
+      : Promise.resolve([]),
+  ]);
+
+  const typeNpms = new Set<string>();
+  if (accessType === 'superadmin') {
+    for (const npm of superAdminSet) typeNpms.add(npm);
+  } else if (accessType === 'role') {
+    for (const row of allRoleHolderRows) typeNpms.add(row.npm);
+  } else if (accessType === 'direct') {
+    for (const row of directHolderRows) typeNpms.add(row.npm);
+  } else {
+    for (const npm of superAdminSet) typeNpms.add(npm);
+    for (const row of allRoleHolderRows) typeNpms.add(row.npm);
+    for (const row of directHolderRows) typeNpms.add(row.npm);
+  }
+
+  let candidateNpms: string[];
+  if (roleFilterRows !== null) {
+    const roleHolderSet = new Set(roleFilterRows.map((row) => row.npm));
+    candidateNpms = Array.from(typeNpms).filter((npm) => roleHolderSet.has(npm));
+  } else {
+    candidateNpms = Array.from(typeNpms);
+  }
+
+  if (candidateNpms.length === 0) {
+    return {
+      data: [],
+      total: 0,
+      page,
+      limit,
+      totalPages: 1,
+    };
+  }
+
+  const conditions: SQL[] = [inArray(members.npm, candidateNpms)];
+  if (search) {
+    const pattern = `%${search}%`;
+    const searchMatch = or(
+      ilike(members.npm, pattern),
+      ilike(members.name, pattern),
+      ilike(members.namaPanggilan, pattern),
+    );
+    if (searchMatch) conditions.push(searchMatch);
+  }
+
+  const whereClause = and(...conditions);
+
+  const [countRows, memberRows] = await Promise.all([
+    db.select({ total: sql<number>`count(*)::int` }).from(members).where(whereClause),
+    db
+      .select({
+        npm: members.npm,
+        name: members.name,
+        namaPanggilan: members.namaPanggilan,
+        major: programs.name,
+      })
+      .from(members)
+      .leftJoin(programs, eq(members.programId, programs.id))
+      .where(whereClause)
+      .orderBy(asc(members.name), asc(members.npm))
+      .limit(limit)
+      .offset(offset),
+  ]);
+
+  const total = Number(countRows[0]?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  if (memberRows.length === 0) {
+    return {
+      data: [],
+      total,
+      page,
+      limit,
+      totalPages,
+    };
+  }
+
+  const pageNpms = memberRows.map((row) => row.npm);
+  const [assignedRoleRows, directPermRows] = await Promise.all([
+    db
+      .select({
+        memberNpm: memberRoles.memberNpm,
+        id: roles.id,
+        slug: roles.slug,
+        name: roles.name,
+      })
+      .from(memberRoles)
+      .innerJoin(roles, eq(memberRoles.roleId, roles.id))
+      .where(inArray(memberRoles.memberNpm, pageNpms))
+      .orderBy(asc(roles.name), asc(roles.id)),
+    db
+      .select({
+        memberNpm: memberPermissions.memberNpm,
+        permission: memberPermissions.permission,
+      })
+      .from(memberPermissions)
+      .where(inArray(memberPermissions.memberNpm, pageNpms)),
+  ]);
+
+  const uniqueRoleIds = Array.from(new Set(assignedRoleRows.map((row) => row.id)));
+  const permsByRole = await fetchRolePermissionsMap(uniqueRoleIds);
+
+  const rolesByMember = new Map<string, AuthRoleSummary[]>();
+  for (const row of assignedRoleRows) {
+    const list = rolesByMember.get(row.memberNpm) ?? [];
+    list.push({ id: row.id, slug: row.slug, name: row.name });
+    rolesByMember.set(row.memberNpm, list);
+  }
+
+  const directPermsByMember = new Map<string, Permission[]>();
+  for (const row of directPermRows) {
+    const list = directPermsByMember.get(row.memberNpm) ?? [];
+    list.push(row.permission);
+    directPermsByMember.set(row.memberNpm, list);
+  }
+
+  const data: RbacTrackedMember[] = memberRows.map((row) => {
+    const isSuperAdmin = superAdminSet.has(row.npm);
+    const assignedRoles = rolesByMember.get(row.npm) ?? [];
+    const directPermissions = sortCanonicalPermissions(directPermsByMember.get(row.npm) ?? []);
+    const rolePermissions = assignedRoles.flatMap((role) => permsByRole.get(role.id) ?? []);
+    const effectivePermissionCount = computeEffectivePermissions(
+      isSuperAdmin,
+      rolePermissions,
+      directPermissions,
+    ).length;
+
+    return {
+      npm: row.npm,
+      name: row.name,
+      nama_panggilan: row.namaPanggilan,
+      major: row.major ?? '',
+      isSuperAdmin,
+      roles: assignedRoles,
+      directPermissions,
+      effectivePermissionCount,
+    };
+  });
+
+  return {
+    data,
+    total,
+    page,
+    limit,
+    totalPages,
   };
 }

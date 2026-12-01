@@ -99,4 +99,29 @@ describe('rolesApi', () => {
       '/api/v1/rbac/audit-logs?page=2&limit=50&targetType=member_access&actorNpm=2606887550',
     );
   });
+
+  it('serializes tracked member filters cleanly', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(
+        JSON.stringify({ data: [], total: 0, page: 1, limit: 15, totalPages: 1 }),
+        { status: 200 },
+      ),
+    );
+
+    await rolesApi.listTrackedMembers();
+    await rolesApi.listTrackedMembers({
+      page: 2,
+      limit: 15,
+      search: ' alice ',
+      roleId: 'role-editor',
+      accessType: 'role',
+    });
+    await rolesApi.listTrackedMembers({ accessType: 'all' });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/rbac/members');
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      '/api/v1/rbac/members?page=2&limit=15&search=alice&roleId=role-editor&accessType=role',
+    );
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/rbac/members');
+  });
 });

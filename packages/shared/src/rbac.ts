@@ -324,6 +324,16 @@ export const RoleAssignedMemberSchema = z.object({
   npm: z.string(),
   name: z.string(),
   nama_panggilan: z.string(),
+  major: z.string().optional(),
+  isSuperAdmin: z.boolean().optional(),
+  assignedAt: z.number().int().optional(),
+  assignedBy: z
+    .object({
+      npm: z.string(),
+      name: z.string(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const RoleDetailSchema = RoleSummarySchema.extend({
@@ -395,6 +405,38 @@ export const RbacAuditLogQuerySchema = z.object({
   actorNpm: z.string().trim().min(1).optional(),
 });
 
+const optionalTrimmedStringQuery = (max?: number) => {
+  const base = max ? z.string().trim().min(1).max(max) : z.string().trim().min(1);
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    base.optional(),
+  );
+};
+
+export const RbacMemberAccessFilterTypeSchema = z.enum(['all', 'superadmin', 'role', 'direct']);
+
+export const RbacTrackedMemberSchema = z.object({
+  npm: z.string(),
+  name: z.string(),
+  nama_panggilan: z.string(),
+  major: z.string(),
+  isSuperAdmin: z.boolean(),
+  roles: z.array(AuthRoleSummarySchema),
+  directPermissions: z.array(PermissionSchema),
+  effectivePermissionCount: z.number().int().min(0),
+});
+
+export const RbacMembersQuerySchema = z.object({
+  page: optionalPositiveIntQuery(),
+  limit: optionalPositiveIntQuery(100),
+  search: optionalTrimmedStringQuery(100),
+  roleId: optionalTrimmedStringQuery(),
+  accessType: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    RbacMemberAccessFilterTypeSchema.optional(),
+  ),
+});
+
 /**
  * Returns true if every permission in `candidate` is contained in `held`.
  */
@@ -436,3 +478,6 @@ export type MemberAccessUpdate = z.infer<typeof MemberAccessUpdateSchema>;
 export type RbacAuditTargetType = z.infer<typeof RbacAuditTargetTypeSchema>;
 export type RbacAuditLog = z.infer<typeof RbacAuditLogSchema>;
 export type RbacAuditLogQuery = z.infer<typeof RbacAuditLogQuerySchema>;
+export type RbacMemberAccessFilterType = z.infer<typeof RbacMemberAccessFilterTypeSchema>;
+export type RbacTrackedMember = z.infer<typeof RbacTrackedMemberSchema>;
+export type RbacMembersQuery = z.infer<typeof RbacMembersQuerySchema>;

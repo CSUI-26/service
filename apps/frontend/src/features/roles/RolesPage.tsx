@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { isPermissionSubset, type RoleCreate, type RoleSummary } from '@zenith/shared';
 import { Button } from '@/components/ui/button';
@@ -24,8 +24,11 @@ import { ListState } from '@/components/patterns/ListState';
 import { PageHeader } from '@/components/patterns/PageHeader';
 import { ListSkeleton } from '@/components/patterns/skeletons';
 import { useAuth } from '@/features/auth/useAuth';
+import { MemberAccessDialog } from '@/features/roles/MemberAccessDialog';
+import { MemberAccessTab } from '@/features/roles/MemberAccessTab';
 import { RbacAuditTab } from '@/features/roles/RbacAuditTab';
 import { RoleFormDialog } from '@/features/roles/RoleFormDialog';
+import { RoleMembersDialog } from '@/features/roles/RoleMembersDialog';
 import { rolesApi } from '@/features/roles/api';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ApiError } from '@/lib/api';
@@ -64,8 +67,15 @@ export default function RolesPage() {
   const canCreate = hasPermission('roles:create');
   const canUpdate = hasPermission('roles:update');
   const canDelete = hasPermission('roles:delete');
+  const canAssignAccess = hasPermission('members:assign_access');
   const canReadAudit = hasPermission('rbac_audit:read');
   const showActions = canUpdate || canDelete;
+
+  const [activeTab, setActiveTab] = useState<'roles' | 'members' | 'audit'>('roles');
+  const [memberRoleFilter, setMemberRoleFilter] = useState('');
+  const [viewingMembersRole, setViewingMembersRole] = useState<RoleSummary | null>(null);
+  const [accessTarget, setAccessTarget] = useState<{ npm: string; name: string } | null>(null);
+  const [accessReloadTick, setAccessReloadTick] = useState(0);
 
   const [roles, setRoles] = useState<RoleSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -186,9 +196,14 @@ export default function RolesPage() {
           }
         />
 
-        <Tabs defaultValue="roles" className="space-y-4">
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as 'roles' | 'members' | 'audit')}
+          className="space-y-4"
+        >
           <TabsList>
             <TabsTrigger value="roles">Roles</TabsTrigger>
+            <TabsTrigger value="members">Member Access</TabsTrigger>
             {canReadAudit ? <TabsTrigger value="audit">Audit Log</TabsTrigger> : null}
           </TabsList>
 
@@ -249,8 +264,18 @@ export default function RolesPage() {
                           <TableCell className="px-3 font-mono tabular-nums text-muted-foreground">
                             {role.permissions.length}
                           </TableCell>
-                          <TableCell className="px-3 font-mono tabular-nums text-muted-foreground">
-                            {role.memberCount}
+                          <TableCell className="px-3">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1.5 px-2 font-mono tabular-nums text-foreground"
+                              onClick={() => setViewingMembersRole(role)}
+                              aria-label={`View members with ${role.name}`}
+                            >
+                              <Users className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                              <span>{role.memberCount}</span>
+                            </Button>
                           </TableCell>
                           {showActions ? (
                             <TableCell className="px-3 text-right">
@@ -298,12 +323,51 @@ export default function RolesPage() {
             </ListState>
           </TabsContent>
 
+          <TabsContent value="members">
+            <MemberAccessTab
+              roles={roles}
+              roleFilter={memberRoleFilter}
+              onRoleFilterChange={setMemberRoleFilter}
+              reloadKey={accessReloadTick}
+              canAssignAccess={canAssignAccess}
+              onManageAccess={(member) => setAccessTarget(member)}
+            />
+          </TabsContent>
+
           {canReadAudit ? (
             <TabsContent value="audit">
               <RbacAuditTab />
             </TabsContent>
           ) : null}
         </Tabs>
+
+        <RoleMembersDialog
+          open={Boolean(viewingMembersRole)}
+          onOpenChange={(open) => {
+            if (!open) setViewingMembersRole(null);
+          }}
+          role={viewingMembersRole}
+          reloadKey={accessReloadTick}
+          canAssignAccess={canAssignAccess}
+          onManageAccess={(member) => setAccessTarget(member)}
+          onViewInDirectory={(roleId) => {
+            setViewingMembersRole(null);
+            setMemberRoleFilter(roleId);
+            setActiveTab('members');
+          }}
+        />
+
+        <MemberAccessDialog
+          open={Boolean(accessTarget)}
+          onOpenChange={(open) => {
+            if (!open) setAccessTarget(null);
+          }}
+          member={accessTarget}
+          onSaved={() => {
+            setReloadTick((tick) => tick + 1);
+            setAccessReloadTick((tick) => tick + 1);
+          }}
+        />
 
         <RoleFormDialog
           open={formOpen}

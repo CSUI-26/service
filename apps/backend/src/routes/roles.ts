@@ -5,6 +5,7 @@ import {
   MemberAccessUpdateSchema,
   PERMISSION_CATALOG,
   RbacAuditLogQuerySchema,
+  RbacMembersQuerySchema,
   RoleCreateSchema,
   RoleUpdateSchema,
 } from '@zenith/shared';
@@ -251,6 +252,36 @@ export async function roleRoutes(fastify: FastifyInstance) {
         limit: parsed.limit ?? 20,
         targetType: parsed.targetType,
         actorNpm: parsed.actorNpm,
+      });
+    },
+  );
+
+  fastify.get(
+    '/api/v1/rbac/members',
+    { preHandler: [blockUnauthorized(), requireAnyPermission(['roles:read', 'members:assign_access'])] },
+    async (req) => {
+      const query = req.query as {
+        page?: string;
+        limit?: string;
+        search?: string;
+        roleId?: string;
+        accessType?: string;
+      };
+
+      const parsed = RbacMembersQuerySchema.parse({
+        page: query.page,
+        limit: query.limit,
+        search: query.search,
+        roleId: query.roleId,
+        accessType: query.accessType,
+      });
+
+      return repo.getRbacTrackedMembers({
+        page: parsed.page ?? 1,
+        limit: parsed.limit ?? 20,
+        search: parsed.search,
+        roleId: parsed.roleId,
+        accessType: parsed.accessType,
       });
     },
   );

@@ -1073,4 +1073,138 @@ describe('Granular RBAC API integration', () => {
       else process.env.NODE_ENV = prevNodeEnv;
     }
   });
+
+  it('13) enriches GET /roles/:id members and serves filtered GET /rbac/members without PII', async () => {
+    const createRoleRes = await api({
+      method: 'POST',
+      url: '/api/v1/roles',
+      headers: { cookie: `token=${superAdminToken}` },
+      payload: {
+        slug: 'rbac-test-tracked-role',
+        name: 'RBAC Tracked Role',
+        description: 'Role for member tracking tests',
+        permissions: ['gallery:create', 'gallery:update'],
+      },
+    });
+    expect(createRoleRes.statusCode).toBe(201);
+    const trackedRole = createRoleRes.json().data as { id: string };
+    createdRoleIds.add(trackedRole.id);
+
+    await setMemberAccess(NPM_ALICE, [trackedRole.id], []);
+    await setMemberAccess(NPM_BOB, [], ['programs:create']);
+    await setMemberAccess(NPM_CHARLIE, [], ['roles:read']);
+    await setMemberAccess(NPM_DANA, [], []);
+
+    // 1. Enriched GET /api/v1/roles/:id metadata
+    const detailRes = await api({
+      method: 'GET',
+      url: `/api/v1/roles/${trackedRole.id}`,
+      headers: { cookie: `token=${charlieToken}` },
+    });
+    expect(detailRes.statusCode).toBe(200);
+    const detailMembers = detailRes.json().data.members as Array<{
+      npm: string;
+      name: string;
+      nama_panggilan: string;
+      major?: string;
+      isSuperAdmin?: boolean;
+      assignedAt?: number;
+      assignedBy?: { npm: string; name: string } | null;
+    }>;
+    const aliceEntry = detailMembers.find((m) => m.npm === NPM_ALICE);
+    expect(aliceEntry).toBeDefined();
+    expect(typeof aliceEntry?.major).toBe('string');
+    expect(aliceEntry?.major?.length).toBeGreaterThan(0);
+    expect(aliceEntry?.isSuperAdmin).toBe(false);
+    expect(typeof aliceEntry?.assignedAt).toBe('number');
+    expect(aliceEntry?.assignedBy?.npm).toBe(ENV_SUPERADMIN_NPM);
+    expect(aliceEntry).not.toHaveProperty('email');
+    expect(aliceEntry).not.toHaveProperty('dateOfBirth');
+
+    // 2. Auth & permission gating on GET /api/v1/rbac/members
+    const unauthRes = await api({ method: 'GET', url: '/api/v1/rbac/members' });
+    expect(unauthRes.statusCode).toBe(401);
+
+    const forbiddenRes = await api({
+      method: 'GET',
+      url: '/api/v1/rbac/members',
+      headers: { cookie: `token=${aliceToken}` },
+    });
+    expect(forbiddenRes.statusCode).toBe(403);
+
+    // Caller with roles:read succeeds and sees elevated members without PII
+    const listAllRes = await api({
+      method: 'GET',
+      url: '/api/v1/rbac/members?limit=100',
+      headers: { cookie: `token=${charlieToken}` },
+    });
+    expect(listAllRes.statusCode).toBe(200);
+    const allTracked = listAllRes.json().data as Array<{
+      npm: string;
+      isSuperAdmin: boolean;
+      roles: Array<{ id: string; slug: string; name: string }>;
+      directPermissions: Permission[];
+      effectivePermissionCount: number;
+    }>;
+
+    const trackedNpms = new Set(allTracked.map((m) => m.npm));
+    expect(trackedNpms.has(ENV_SUPERADMIN_NPM)).toBe(true);
+    expect(trackedNpms.has(NPM_ALICE)).toBe(true);
+    expect(trackedNpms.has(NPM_BOB)).toBe(true);
+    expect(trackedNpms.has(NPM_CHARLIE)).toBe(true);
+    expect(trackedNpms.has(NPM_DANA)).toBe(false);
+
+    for (const item of allTracked) {
+      expect(item).not.toHaveProperty('email');
+      expect(item).not.toHaveProperty('dateOfBirth');
+    }
+
+    const trackedSuper = allTracked.find((m) => m.npm === ENV_SUPERADMIN_NPM);
+    expect(trackedSuper?.isSuperAdmin).toBe(true);
+    expect(trackedSuper?.effectivePermissionCount).toBe(29);
+
+    const trackedAlice = allTracked.find((m) => m.npm === NPM_ALICE);
+    expect(trackedAlice?.roles.map((r) => r.id)).toEqual([trackedRole.id]);
+    expect(trackedAlice?.effectivePermissionCount).toBe(2);
+
+    // 3. Filtering by roleId, accessType, search, and pagination
+    const byRoleRes = await api({
+      method: 'GET',
+      url: `/api/v1/rbac/members?roleId=${trackedRole.id}`,
+      headers: { cookie: `token=${charlieToken}` },
+    });
+    expect(byRoleRes.statusCode).toBe(200);
+    expect(byRoleRes.json().data.map((m: { npm: string }) => m.npm)).toEqual([NPM_ALICE]);
+
+    const bySuperRes = await api({
+      method: 'GET',
+      url: '/api/v1/rbac/members?accessType=superadmin',
+      headers: { cookie: `token=${charlieToken}` },
+    });
+    expect(bySuperRes.statusCode).toBe(200);
+    expect(bySuperRes.json().data.every((m: { isSuperAdmin: boolean }) => m.isSuperAdmin)).toBe(
+      true,
+    );
+
+    const byDirectSearchRes = await api({
+      method: 'GET',
+      url: `/api/v1/rbac/members?accessType=direct&search=${NPM_BOB}`,
+      headers: { cookie: `token=${charlieToken}` },
+    });
+    expect(byDirectSearchRes.statusCode).toBe(200);
+    expect(byDirectSearchRes.json().data).toHaveLength(1);
+    expect(byDirectSearchRes.json().data[0].npm).toBe(NPM_BOB);
+    expect(byDirectSearchRes.json().data[0].directPermissions).toEqual(['programs:create']);
+
+    // Caller with members:assign_access (without roles:read) is also permitted
+    await setMemberAccess(NPM_CHARLIE, [], ['members:assign_access']);
+    const assignAccessRes = await api({
+      method: 'GET',
+      url: '/api/v1/rbac/members?page=1&limit=2',
+      headers: { cookie: `token=${charlieToken}` },
+    });
+    expect(assignAccessRes.statusCode).toBe(200);
+    expect(assignAccessRes.json().data.length).toBeLessThanOrEqual(2);
+    expect(assignAccessRes.json().limit).toBe(2);
+  });
 });

@@ -4,6 +4,8 @@ import type {
   MemberAccessUpdate,
   RbacAuditLog,
   RbacAuditTargetType,
+  RbacMemberAccessFilterType,
+  RbacTrackedMember,
   RoleCreate,
   RoleDetail,
   RoleSummary,
@@ -19,6 +21,22 @@ export interface RbacAuditLogListParams {
 
 export interface PaginatedRbacAuditLogsResponse {
   data: RbacAuditLog[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface RbacTrackedMembersListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  roleId?: string;
+  accessType?: RbacMemberAccessFilterType;
+}
+
+export interface PaginatedRbacTrackedMembersResponse {
+  data: RbacTrackedMember[];
   total: number;
   page: number;
   limit: number;
@@ -65,5 +83,16 @@ export const rolesApi = {
     if (params.actorNpm?.trim()) query.set('actorNpm', params.actorNpm.trim());
     const qs = query.toString();
     return api<PaginatedRbacAuditLogsResponse>(`/rbac/audit-logs${qs ? `?${qs}` : ''}`);
+  },
+
+  listTrackedMembers: (params: RbacTrackedMembersListParams = {}) => {
+    const query = new URLSearchParams();
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.limit !== undefined) query.set('limit', String(params.limit));
+    if (params.search?.trim()) query.set('search', params.search.trim());
+    if (params.roleId?.trim()) query.set('roleId', params.roleId.trim());
+    if (params.accessType && params.accessType !== 'all') query.set('accessType', params.accessType);
+    const qs = query.toString();
+    return api<PaginatedRbacTrackedMembersResponse>(`/rbac/members${qs ? `?${qs}` : ''}`);
   },
 };
